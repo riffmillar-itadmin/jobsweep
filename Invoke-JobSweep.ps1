@@ -200,6 +200,10 @@
     screened out as "already applied" before any other screen.
     1.16.1 (2026-11-30): degree check reads "BS or BA", "B.S. or B.A." and
     "BS degree"; such a posting was read as asking for no degree at all.
+    1.16.2 (2026-11-30): a licensing title that TitleProtect kept is dropped after
+    the detail fetch when it is about brands or consumer products, not software:
+    a product word in the title, or two or more brand-licensing words in the text
+    with no software-licensing words.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -232,7 +236,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.16.1'
+$JobSweepVersion = '1.16.2'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1183,6 +1187,55 @@ function Test-PropertyAssetManager {
     $itAsset = '(?i)\bITAM\b|\bIT\s+asset|software\s+(asset|licens)|hardware\s+asset|\bCMDB\b|ServiceNow|Flexera|licen[sc]e\s+(compliance|management|optimi)|endpoint|information\s+technology'
     if ($Text -match $itAsset) { return $hits }
     $inText = @($property.Keys | Where-Object { $Text -match ('(?i)' + $property[$_]) })
+    if ($inText.Count -ge 2) { return $inText }
+    return $hits
+}
+
+function Test-BrandLicensing {
+    <# Returns the words that show a licensing title is about brands or consumer
+       products, not software; empty when it is not, or cannot be told. Added
+       2026-11-30 (1.16.2) after "Licensing Manager - Toys & Games" reached the
+       candidates on TitleProtect 'licens.*manager', which exists for software
+       licensing managers.
+
+       Only titles containing "licens" are judged. A title that names software or
+       IT (IT, software, SAM, ITAM, asset, technology, SaaS, cloud, subscription)
+       is never judged. A product or brand word in the TITLE is enough. In the
+       TEXT it takes two different brand-licensing words and no software-licensing
+       word. No text means no verdict, as for the property asset-manager gate. #>
+    param([string]$Title, [string]$Text)
+    $hits = @()
+    if ([string]::IsNullOrWhiteSpace($Title) -or $Title -notmatch '(?i)licens') { return $hits }
+    if ($Title -match '(?i)\bIT\b|software|\bSAM\b|\bITAM\b|asset|technolog|\bSaaS\b|cloud|subscription') { return $hits }
+
+    $inTitleWords = [ordered]@{
+        'toys'              = '\btoys?\b'
+        'games'             = '\bgames?\b'
+        'consumer products' = 'consumer\s+products?'
+        'brand'             = '\bbrands?\b'
+        'merchandise'       = '\bmerchandis'
+        'entertainment'     = '\bentertainment\b'
+        'character'         = '\bcharacters?\b'
+        'apparel'           = '\bapparel\b'
+        'promotions'        = '\bpromotions?\b'
+    }
+    $inTitle = @($inTitleWords.Keys | Where-Object { $Title -match ('(?i)' + $inTitleWords[$_]) })
+    if ($inTitle.Count -gt 0) { return $inTitle }
+
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $hits }
+    $software = '(?i)software\s+(asset|licens)|licen[sc]e\s+(compliance|management|optimi|entitlement)|\bSAM\b|\bITAM\b|Flexera|ServiceNow|\bSaaS\b|true-?ups?\b'
+    if ($Text -match $software) { return $hits }
+    $brandWords = [ordered]@{
+        'licensees'         = '\blicensees?\b'
+        'licensed products' = 'licensed\s+(products?|merchandise|goods)'
+        'toys'              = '\btoys?\b'
+        'consumer products' = 'consumer\s+products?'
+        'merchandise'       = '\bmerchandis'
+        'royalties'         = '\broyalt(y|ies)\b'
+        'brand licensing'   = '\bbrand\s+(licensing|management|partners?|guidelines|assurance|services)\b'
+        'retail'            = '\bretail(ers?)?\b'
+    }
+    $inText = @($brandWords.Keys | Where-Object { $Text -match ('(?i)' + $brandWords[$_]) })
     if ($inText.Count -ge 2) { return $inText }
     return $hits
 }
@@ -3310,6 +3363,16 @@ if (-not $SkipDetail) {
         if ($prop.Count -gt 0) {
             $p.Screen = 'out'
             $p.Reason = 'asset manager for property, not IT: ' + ($prop -join ', ')
+            continue
+        }
+
+        # Brand-licensing gate, added 2026-11-30 (1.16.2). TitleProtect keeps every
+        # licensing-manager title alive past \bmanager\b; this drops the ones the
+        # title or text shows are about brands and consumer products, not software.
+        $brand = @(Test-BrandLicensing $p.Title $p.Content)
+        if ($brand.Count -gt 0) {
+            $p.Screen = 'out'
+            $p.Reason = 'licensing for brands or products, not software: ' + ($brand -join ', ')
             continue
         }
 

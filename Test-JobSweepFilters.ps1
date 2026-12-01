@@ -113,7 +113,7 @@ if ($parseErrors) {
 $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteTitle','Test-RemoteFlags',
           'Test-LicenceRequired','Get-DegreeFlag','Get-PayRange','Repair-TitleCase','Test-DeveloperRole',
           'Test-PhysicalDemand','Test-IsRequisitionId','Test-LooksLikeLocationList','Resolve-WorkdayBullets',
-          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Merge-JobSweepProfile',
+          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Merge-JobSweepProfile',
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
           'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','Get-LeverJobs',
@@ -706,6 +706,26 @@ Check 'non-asset title not judged'     (& $pam 'Property Systems Administrator' 
 Check 'blank title safe'               (& $pam '' $propText)                                       'keep'
 # The rule sits behind TitleProtect: the real-estate title still passes the title screen.
 Check 'title screen still protects'    ((Test-TitleMatch 'Affordable Housing - Asset Manager').Reason) 'title protected: asset manager'
+
+Write-Host "`n-- BRAND LICENSING: protected title, consumer-product job (added 2026-11-30) --"
+$bl = { param($ti, $tx) $h = @(Test-BrandLicensing $ti $tx); if ($h.Count) { $h -join ', ' } else { 'keep' } }
+$brandText = 'Act as key contact for licensees. Develop licensed products for retail and approve royalty reports with the brand management team.'
+$swText    = 'Run software licence compliance and true-ups for Microsoft and Adobe agreements in Flexera.'
+Check 'toys in title drops'             (& $bl 'Licensing Manager - Toys & Games' '')             'toys, games'
+Check 'consumer products title drops'   (& $bl 'Consumer Products Licensing Manager' $swText)     'consumer products'
+Check 'brand in title drops'            (& $bl 'Brand Licensing Coordinator' '')                 'brand'
+Check 'brand text drops plain title'    (& $bl 'Licensing Manager' $brandText)                   'licensees, licensed products, royalties, brand licensing, retail'
+Check 'software text keeps plain title' (& $bl 'Licensing Manager' $swText)                      'keep'
+Check 'software words win'              (& $bl 'Licensing Manager' ($brandText + ' ' + $swText))  'keep'
+Check 'one brand word not enough'       (& $bl 'Licensing Specialist' 'Support our retail stores with licence renewals.') 'keep'
+Check 'no text, no verdict'             (& $bl 'Licensing Manager' '')                           'keep'
+Check 'Software Licensing kept'         (& $bl 'Software Licensing Manager' $brandText)          'keep'
+Check 'IT Licensing kept'               (& $bl 'IT Contracts & Licensing Specialist III' $brandText) 'keep'
+Check 'SAM licensing kept'              (& $bl 'SAM Licensing Analyst' $brandText)               'keep'
+Check 'non-licensing title not judged'  (& $bl 'Retail Systems Engineer' $brandText)             'keep'
+Check 'blank title safe'                (& $bl '' $brandText)                                    'keep'
+# The rule sits behind TitleProtect: the brand title still passes the title screen.
+Check 'title screen still protects'     ((Test-TitleMatch 'Licensing Manager - Toys & Games').Reason) 'title protected: licens.*manager'
 
 Write-Host "`n-- APPLIED LIST: Sweeps\_applied.txt keys and URLs (added 2026-11-24) --"
 $appLines = @(
