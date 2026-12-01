@@ -198,6 +198,8 @@
     1.16.0 (2026-11-24): applied list. Sweeps\_applied.txt holds one posting per
     line, as Source|ReqId (the seen-state key) or the posting's URL; a match is
     screened out as "already applied" before any other screen.
+    1.16.1 (2026-11-30): degree check reads "BS or BA", "B.S. or B.A." and
+    "BS degree"; such a posting was read as asking for no degree at all.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -230,7 +232,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.16.0'
+$JobSweepVersion = '1.16.1'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -704,7 +706,11 @@ function Get-DegreeFlag {
     <# Returns: none | equivalency | hard | unknown #>
     param([string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return 'unknown' }
-    $deg = '(?i)(bachelor|b\.?s\.?/b\.?a\.?|\bBA/BS\b|\bBS/BA\b|four[- ]year degree|undergraduate degree)'
+    # 'BS or BA' / 'B.S. or B.A.' and 'BS degree' added 2026-11-30 (1.16.1): a
+    # posting saying only "BS or BA Degree and/or equivalent working experience"
+    # read as 'none'.
+    $deg = '(?i)(bachelor|b\.?s\.?/b\.?a\.?|\bBA/BS\b|\bBS/BA\b|four[- ]year degree|undergraduate degree|' +
+           '\bB\.?[AS]\.?\s+(or|and)\s+B\.?[AS]\.?(?![A-Za-z])|\bB\.?[AS]\.?\s+degree)'
     if ($Text -notmatch $deg) { return 'none' }
     $equiv = '(?i)(or equivalent|equivalent (work )?experience|equivalent combination|' +
              'in lieu of|may be substituted|or a combination of education)'

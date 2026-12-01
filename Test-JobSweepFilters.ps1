@@ -458,6 +458,18 @@ Check 'hard degree'       (Get-DegreeFlag 'MINIMUM QUALIFICATIONS: Bachelor''s d
 Check 'equivalency'       (Get-DegreeFlag 'Bachelor''s degree or equivalent combination of education and experience.') 'equivalency'
 Check 'no degree asked'   (Get-DegreeFlag 'Three years of professional experience.') 'none'
 Check 'blank unknown'     (Get-DegreeFlag '') 'unknown'
+# 1.16.1: "BS or BA Degree" was read as no degree (2026-11-30 licensing manager posting).
+Check 'BS or BA + and/or equivalent' (Get-DegreeFlag 'BS or BA Degree and/or equivalent working experience.') 'equivalency'
+Check 'BS or BA hard'        (Get-DegreeFlag 'Requirements: BS or BA Degree required.') 'hard'
+Check 'B.S. or B.A. hard'    (Get-DegreeFlag 'B.S. or B.A. in Computer Science.') 'hard'
+Check 'BA or BS hard'        (Get-DegreeFlag 'A BA or BS in a related field.') 'hard'
+Check 'BS and BA hard'       (Get-DegreeFlag 'Holds a BS and BA.') 'hard'
+Check 'BS degree hard'       (Get-DegreeFlag 'BS degree in Information Systems.') 'hard'
+Check 'B.A. degree equiv'    (Get-DegreeFlag 'B.A. degree or equivalent experience.') 'equivalency'
+Check 'BASIC not a degree'   (Get-DegreeFlag 'BASIC and Bash scripting.') 'none'
+Check 'BSA/BAS not a degree' (Get-DegreeFlag 'BSA or BASF experience; CBS or ABC media.') 'none'
+Check 'BA assessment none'   (Get-DegreeFlag 'Complete a BA assessment.') 'none'
+Check 'BS or BA to drop'     (Get-DegreeScreen (Get-DegreeFlag 'BS or BA Degree required.') 'drop') 'out'
 
 Write-Host "`n-- PAY RANGE: salary scale still works, hourly bands now do too (added 2026-09-20) --"
 # Salary scale -- the behaviour that already worked and must not regress.
