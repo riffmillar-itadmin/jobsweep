@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 879 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 893 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -359,8 +359,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  879    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  879    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  893    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  893    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
@@ -402,6 +402,21 @@ decide what ships.
 
 ## Changelog
 
+- **1.16.2** (2026-11-30): brand and consumer-product licensing managers no
+  longer ride on `TitleProtect`.
+  - `licens.*manager` is protected for software licensing, so a licensing
+    manager for toys and games reached the candidates. After the detail fetch,
+    a licensing title is now dropped when it names toys, games, a brand,
+    consumer products, merchandise, entertainment, characters, apparel or
+    promotions, or when its text has two or more brand-licensing words
+    (licensees, licensed products, royalties, brand management, retail and so
+    on) and no software-licensing words (software licensing, licence
+    compliance, SAM, ITAM, Flexera, true-ups).
+  - Titles naming IT, software, SAM, ITAM, assets or technology are never
+    judged. No text means no verdict.
+  - Replayed over 259 past candidates: of 9 licensing titles, only the
+    toys-and-games one is dropped.
+  - 14 new regression cases (893).
 - **1.16.1** (2026-11-30): the degree check reads `BS or BA`, `B.S. or B.A.`
   and `BS degree`.
   - A posting that said only *"BS or BA Degree and/or equivalent working
