@@ -960,6 +960,15 @@ Check 'Application Analyst III KEPT'  (Test-TitleMatch 'Application Analyst III'
 Check 'Applications Analyst 2 KEPT'   (Test-TitleMatch 'Applications Analyst 2').Ok              $true
 Check 'Enterprise App Analyst KEPT'   (Test-TitleMatch 'Enterprise Application Analyst III').Ok  $true
 
+# ---- SYSTEMS AND NETWORK ADMINISTRATOR, added 2026-12-08 ----------------
+# "and Network" split 'systems administrator', so the title matched nothing.
+Write-Host "`n-- TITLE: systems and network administrator is a target title --"
+Check 'Systems and Network Admin KEPT'  (Test-TitleMatch 'Systems and Network Administrator').Ok  $true
+Check 'Network & Systems Admin KEPT'    (Test-TitleMatch 'Network & Systems Admin').Ok           $true
+Check 'System/Network Admin KEPT'       (Test-TitleMatch 'System/Network Admin').Ok               $true
+Check 'Systems and Network Admin reason' (Test-TitleMatch 'Systems and Network Administrator').Reason 'title matched: \bsystems?\s*(and|&|/)\s*networks?\s+admin(istrat|\b)'
+Check 'Water Systems and Network Planner dropped' (Test-TitleMatch 'Water Systems and Network Planner').Ok $false
+
 # ---- ONE BAD ROW MUST NOT LOSE A SOURCE, added 2026-11-09 ----------------
 # A Workday tenant served a first-page row with no title. The bare $j.title threw
 # under StrictMode and the whole tenant (~155 postings) was lost for the run. The

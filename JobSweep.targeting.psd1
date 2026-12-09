@@ -14,6 +14,11 @@
 TitleInclude = @(
     'endpoint','desktop','client system','client engineer','deskside',
     'systems administrator','system administrator','sysadmin',
+    # Added 2026-12-08 (1.16.3). "Systems and Network Administrator" was screened
+    # out on 2026-12-03: the "and Network" splits 'systems administrator'. Replayed
+    # across 12,196 distinct titles since 2026-10-01: one row changes, that one.
+    '\bsystems?\s*(and|&|/)\s*networks?\s+admin(istrat|\b)',
+    '\bnetworks?\s*(and|&|/)\s*systems?\s+admin(istrat|\b)',
     'application support','app support','production support',
     # Added 2026-11-09 (1.6.1). A real lead, "Application Analyst III", was
     # screened out on 2026-11-09. Replayed across 28 screened runs since Sept:
