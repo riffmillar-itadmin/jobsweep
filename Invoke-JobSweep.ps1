@@ -204,6 +204,9 @@
     the detail fetch when it is about brands or consumer products, not software:
     a product word in the title, or two or more brand-licensing words in the text
     with no software-licensing words.
+    1.16.3 (2026-12-08): "Systems and Network Administrator" (and "Network and
+    Systems", "System/Network Admin") is a target title; the words between split
+    'systems administrator', so it matched no target keyword.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -236,7 +239,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.16.2'
+$JobSweepVersion = '1.16.3'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
