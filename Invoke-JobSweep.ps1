@@ -207,6 +207,9 @@
     1.16.3 (2026-12-08): "Systems and Network Administrator" (and "Network and
     Systems", "System/Network Admin") is a target title; the words between split
     'systems administrator', so it matched no target keyword.
+    1.16.4 (2026-12-08): structural, civil, mechanical and geotechnical engineer
+    or design titles are excluded; a data center building's structural engineer
+    matched 'infrastructure'.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -239,7 +242,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.16.3'
+$JobSweepVersion = '1.16.4'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo

@@ -173,7 +173,14 @@ TitleExclude = @(
     '\bgn&?c\b','guidance,? navigation','safety (and|&) reliability','\brf\b',
     'electrical (power|systems?|engineer)','embedded systems','electromechanical',
     'turbomachinery','\bautonomy\b','mission systems','ground systems','payload',
-    '\borbital\b','lunar.*engineer|engineer.*lunar'
+    '\borbital\b','lunar.*engineer|engineer.*lunar',
+    # BUILDING ENGINEERING, added 2026-12-08 (1.16.4). "Structural Engineer, Data
+    # Center Infrastructure" reached the candidates on 'infrastructure': steel and
+    # concrete design for data center buildings, not IT. Replayed across 12,196
+    # distinct titles since 2026-10-01: 127 match, and that is the only one that
+    # passed the title and location screens. Left out on purpose: 'critical
+    # facilit' and '\bmep\b', which reach data center technician titles.
+    '\b(structural|civil|mechanical|geotechnical)\s+(engineer|design)'
 )
 
 # ---- LOCATION, restructured 2026-09-10 when national remote came back in scope.
