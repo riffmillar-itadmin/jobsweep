@@ -969,6 +969,16 @@ Check 'System/Network Admin KEPT'       (Test-TitleMatch 'System/Network Admin')
 Check 'Systems and Network Admin reason' (Test-TitleMatch 'Systems and Network Administrator').Reason 'title matched: \bsystems?\s*(and|&|/)\s*networks?\s+admin(istrat|\b)'
 Check 'Water Systems and Network Planner dropped' (Test-TitleMatch 'Water Systems and Network Planner').Ok $false
 
+# ---- BUILDING ENGINEERING, added 2026-12-08 ------------------------------
+# A structural engineer for data center buildings matched 'infrastructure'.
+Write-Host "`n-- TITLE: building engineering is not IT --"
+$bx = 'title excluded: \b(structural|civil|mechanical|geotechnical)\s+(engineer|design)'
+Check 'Structural Engineer DC dropped'  (Test-TitleMatch 'Structural Engineer, Data Center Infrastructure').Reason $bx
+Check 'Civil Engineer infra dropped'    (Test-TitleMatch 'Civil Engineer: Site Infrastructure').Reason            $bx
+Check 'Mechanical Design Engineer dropped' (Test-TitleMatch 'Data Center Mechanical Design Engineer').Reason     $bx
+Check 'Infrastructure Engineer KEPT'    (Test-TitleMatch 'Infrastructure Engineer').Ok                            $true
+Check 'Data Center Technician KEPT'     (Test-TitleMatch 'Data Center Infrastructure Technician').Ok              $true
+
 # ---- ONE BAD ROW MUST NOT LOSE A SOURCE, added 2026-11-09 ----------------
 # A Workday tenant served a first-page row with no title. The bare $j.title threw
 # under StrictMode and the whole tenant (~155 postings) was lost for the run. The
