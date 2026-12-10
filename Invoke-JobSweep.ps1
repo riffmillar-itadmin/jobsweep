@@ -213,6 +213,9 @@
     1.17.0 (2026-12-09): Ashby provider (jobs.ashbyhq.com/<Board>), read through
     Ashby's public job-board API in one call, with a USD pay band from its
     compensation block; the scout and finder recognise Ashby URLs.
+    1.17.1 (2026-12-09): iCIMS reads a non-US "Job Locations" code (UK-London,
+    CA-ON-Toronto) into Location as "City, Country", so LocationExclude drops it;
+    a blank location had let a London posting through as "not stated".
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -245,7 +248,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.0'
+$JobSweepVersion = '1.17.1'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1994,6 +1997,32 @@ function Get-IcimsJobs {
     return $out
 }
 
+function Get-IcimsForeignLocation {
+    <# iCIMS writes a posting's place under a "Job Locations" label as CC-City or
+       CC-ST-City. Only US-ST-City was read, so a non-US posting kept a blank
+       Location and passed the location screen as "not stated" (1.17.1: a support
+       role at UK-London reached the candidates). Returns "City, Country" for a
+       non-US code so LocationExclude can name the country, or '' when there is no
+       label, the code is US, or the value is a stub. An unknown code keeps the bare
+       code, which still names a place, so the posting falls to the scope check. #>
+    param([string]$Text)
+    if ($Text -notmatch '(?m)\bJob Locations?[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*([A-Z]{2})-(?:([A-Z]{2,3})-)?([^\r\n|]{2,60}?)[ \t]*(?:\|[^\r\n]*)?\r?$') { return '' }
+    $code  = $Matches[1]
+    $place = $Matches[3].Trim()
+    if ($code -eq 'US' -or -not ($place -match '[A-Za-z]')) { return '' }
+    $names = @{
+        'UK'='United Kingdom'; 'GB'='United Kingdom'; 'IE'='Ireland'; 'CA'='Canada'; 'MX'='Mexico'
+        'IN'='India'; 'PH'='Philippines'; 'SG'='Singapore'; 'AU'='Australia'; 'NZ'='New Zealand'
+        'DE'='Germany'; 'FR'='France'; 'ES'='Spain'; 'PT'='Portugal'; 'IT'='Italy'; 'NL'='Netherlands'
+        'BE'='Belgium'; 'CH'='Switzerland'; 'AT'='Austria'; 'PL'='Poland'; 'RO'='Romania'; 'CZ'='Czech Republic'
+        'SE'='Sweden'; 'NO'='Norway'; 'DK'='Denmark'; 'FI'='Finland'; 'IL'='Israel'; 'AE'='United Arab Emirates'
+        'JP'='Japan'; 'CN'='China'; 'HK'='Hong Kong'; 'KR'='Korea'; 'TW'='Taiwan'; 'MY'='Malaysia'
+        'BR'='Brazil'; 'CO'='Colombia'; 'CR'='Costa Rica'; 'AR'='Argentina'; 'CL'='Chile'; 'UY'='Uruguay'; 'ZA'='South Africa'
+    }
+    $country = if ($names.ContainsKey($code)) { $names[$code] } else { $code }
+    return "$place, $country"
+}
+
 function Add-IcimsDetail {
     param($Posting)
     try {
@@ -2014,8 +2043,12 @@ function Add-IcimsDetail {
                    'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|' +
                    'MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|' +
                    'WV|WI|WY'
+        $foreign = Get-IcimsForeignLocation $text
         if ($text -match 'US-([A-Z]{2})-([A-Za-z .''\-]+)') {
             $Posting.Location = "$($Matches[2].Trim()), $($Matches[1])"
+        } elseif ($foreign) {
+            # a non-US code under "Job Locations" (UK-London, CA-ON-Toronto)
+            $Posting.Location = $foreign
         } elseif ($text -match "(?m)^\s*([A-Z][A-Za-z .'\-]{2,30}),\s*($usState)\s*$") {
             $Posting.Location = "$($Matches[1].Trim()), $($Matches[2])"
         } elseif ($text -match '(?ms)^\s*Location\s*\r?\n\s*([^\r\n]{2,60}?)\s*$') {
