@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 931 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 943 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -360,8 +360,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  931    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  931    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  943    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  943    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
@@ -403,6 +403,14 @@ decide what ships.
 
 ## Changelog
 
+- **1.17.1** (2026-12-09): iCIMS postings outside the US are read as such.
+  - iCIMS writes the place under "Job Locations" as `CC-City` or
+    `CC-ST-City`. Only the `US-` form was read, so a London posting kept a
+    blank location and passed the screen as "location not stated".
+  - A non-US code now fills Location as "City, Country" (`UK-London` becomes
+    "London, United Kingdom"), so `LocationExclude` can drop it. A US place in
+    the same posting still wins.
+  - 12 new regression cases (943).
 - **1.17.0** (2026-12-09): an Ashby provider.
   - Ashby boards (`jobs.ashbyhq.com/<Board>`) are read through Ashby's public
     job-board API in one call: title, places (remote noted), posted date and

@@ -129,7 +129,8 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-AdpMyJobsTenant','ConvertFrom-AdpMyJobsRequisition','Get-AdpMyJobs',
           'Get-SmartRecruitersBoard','ConvertFrom-SmartRecruitersBoard','Get-SmartRecruitersUrl',
           'ConvertFrom-SmartRecruitersJobPage','Get-SmartRecruitersJobs','Add-SmartRecruitersDetail',
-          'Get-AshbyBoard','Format-AshbyAmount','ConvertFrom-AshbyJob','Get-AshbyJobs')
+          'Get-AshbyBoard','Format-AshbyAmount','ConvertFrom-AshbyJob','Get-AshbyJobs',
+          'Get-IcimsForeignLocation','Add-IcimsDetail')
 $parts = @()
 
 $assign = @($ast.FindAll({ param($n)
@@ -1645,6 +1646,46 @@ $script:abBody = '{ "apiVersion": "1" }'
 $abNo = try { $null = Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = 'exampleoutfitters' }; 'returned' } catch { 'threw' }
 Check 'Ashby: no jobs list fails loudly' $abNo 'threw'
 Remove-Item Function:\Invoke-Json, Function:\Write-Log
+
+# ---- iCIMS NON-US LOCATIONS, added 1.17.1 -----------------------------------
+# iCIMS puts the place under a "Job Locations" label as CC-City or CC-ST-City.
+# Only US-ST-City was read, so a UK-London posting kept a blank Location and
+# passed the screen as "location not stated".
+Write-Host "`n-- iCIMS: non-US Job Locations codes --"
+$icLondon = "IC Support Specialist`n`nJob Locations`n`nUK-London`n`nPosted Date`n`n7 hours ago"
+Check 'iCIMS: UK code names the country'   (Get-IcimsForeignLocation $icLondon) 'London, United Kingdom'
+Check 'iCIMS: UK posting now DROPS'        (Test-LocationMatch (Get-IcimsForeignLocation $icLondon)).Ok $false
+Check 'iCIMS: CRLF text read the same'     (Get-IcimsForeignLocation ($icLondon -replace "`n", "`r`n")) 'London, United Kingdom'
+Check 'iCIMS: CC-ST-City form'             (Get-IcimsForeignLocation "Job Locations`nCA-ON-Toronto`nPosted Date") 'Toronto, Canada'
+Check 'iCIMS: first of several places'     (Get-IcimsForeignLocation "Job Locations`n`nUK-London | DE-Berlin`n") 'London, United Kingdom'
+Check 'iCIMS: unknown code kept as a place' (Get-IcimsForeignLocation "Job Locations`nZZ-Somewhere`n") 'Somewhere, ZZ'
+Check 'iCIMS: US code left to the US read' (Get-IcimsForeignLocation "Job Locations`n`nUS-WM-Harborview`n") ''
+Check 'iCIMS: stub code gives nothing'     (Get-IcimsForeignLocation "Job Locations`n`nUK-`n") ''
+Check 'iCIMS: no label gives nothing'      (Get-IcimsForeignLocation "Our IT-Support desk`nUK-London`n") ''
+$script:icPage = ''
+function Invoke-Html { param([string]$Uri) $null = $Uri; return $script:icPage }
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:Throttle = 0
+function Get-IcimsTestPosting {
+    New-Posting -Source 'iCIMS' -Company 'Example Travel' -Title 'Support Specialist' -Location '' `
+        -Url 'https://careers-exampletravel.icims.com/jobs/1/support-specialist/job' -ReqId '1' -Posted '' -Content '' |
+        Add-Member -NotePropertyName DetailPath -NotePropertyValue 'https://careers-exampletravel.icims.com/jobs/1/support-specialist/job?in_iframe=1' -PassThru
+}
+$script:icPage = '<h1>Support Specialist</h1><div>Job Locations</div><div>UK-London</div><div>Posted Date</div>'
+$icP = Get-IcimsTestPosting; Add-IcimsDetail $icP
+Check 'iCIMS detail: UK-London filled'     $icP.Location 'London, United Kingdom'
+$script:icPage = '<div>Job Locations</div><div>UK-London | US-WM-Harborview</div>'
+$icP = Get-IcimsTestPosting; Add-IcimsDetail $icP
+Check 'iCIMS detail: a US place still wins' $icP.Location 'Harborview, WM'
+$script:icPage = '<div>Job Locations</div><div>US-WM-Harborview</div>'
+$icP = Get-IcimsTestPosting; Add-IcimsDetail $icP
+Check 'iCIMS detail: US form unchanged'    $icP.Location 'Harborview, WM'
+Remove-Item Function:\Invoke-Html, Function:\Write-Log, Function:\Get-IcimsTestPosting
 
 # ---- ADP: TWO HOSTS, added 1.9.1 -------------------------------------------
 # Some WorkforceNow employers live on workforcenow.cloud.adp.com and get a 404
