@@ -128,7 +128,8 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-HttpFailure','Test-HttpNotFound','Get-AdpHost','Get-AdpOtherHost','Get-AdpJobs',
           'Get-AdpMyJobsTenant','ConvertFrom-AdpMyJobsRequisition','Get-AdpMyJobs',
           'Get-SmartRecruitersBoard','ConvertFrom-SmartRecruitersBoard','Get-SmartRecruitersUrl',
-          'ConvertFrom-SmartRecruitersJobPage','Get-SmartRecruitersJobs','Add-SmartRecruitersDetail')
+          'ConvertFrom-SmartRecruitersJobPage','Get-SmartRecruitersJobs','Add-SmartRecruitersDetail',
+          'Get-AshbyBoard','Format-AshbyAmount','ConvertFrom-AshbyJob','Get-AshbyJobs')
 $parts = @()
 
 $assign = @($ast.FindAll({ param($n)
@@ -1565,6 +1566,86 @@ Check 'SR detail: failure is a warning' (@($script:testLog | Where-Object { $_.S
 Check 'SR detail: failure keeps row'  $sr[0].Title 'Store Associate'
 Remove-Item Function:\Invoke-Html, Function:\Write-Log
 
+# ---- ASHBY, added 1.17.0 -----------------------------------------------------
+# One call to the public job-board API returns every listed posting with its
+# text and, with includeCompensation, its pay band. The fixture follows the
+# API's shape; publishedAt arrives as a DateTime on PowerShell 7 and as text on 5.1.
+Write-Host "`n-- Ashby: job-board API rows, pay band, board name --"
+$abJson = @'
+{ "apiVersion": "1", "jobs": [
+  { "id": "00000000-0000-4000-8000-000000000001", "title": "Systems Administrator", "location": "US - Westmark",
+    "secondaryLocations": [ { "location": "US - Westmark" }, { "location": "US - Eastland" } ],
+    "workplaceType": "Hybrid", "isRemote": true, "isListed": true, "publishedAt": "2026-11-02T18:58:55.543+00:00",
+    "jobUrl": "https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000001",
+    "descriptionPlain": "Run Intune and Entra ID for Example Outfitters.", "descriptionHtml": "<p>ignored</p>",
+    "compensation": { "summaryComponents": [
+      { "compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "EUR", "minValue": 60000, "maxValue": 70000 },
+      { "compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD", "minValue": 120000, "maxValue": 150000 } ] } },
+  { "id": "00000000-0000-4000-8000-000000000002", "title": "IT Support Specialist", "location": "US - Westmark",
+    "secondaryLocations": [], "workplaceType": "Remote", "isRemote": true, "isListed": true, "publishedAt": "2026-11-20T01:00:00.000+00:00",
+    "jobUrl": "https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000002",
+    "descriptionPlain": "", "descriptionHtml": "<p>Support &amp; train staff.</p>",
+    "compensation": { "summaryComponents": [
+      { "compensationType": "Salary", "interval": "1 HOUR", "currencyCode": "USD", "minValue": 32.5, "maxValue": 41 } ] } },
+  { "id": "00000000-0000-4000-8000-000000000003", "title": "Store Associate", "location": "Remote - United States",
+    "secondaryLocations": [], "workplaceType": null, "isRemote": true, "isListed": true, "publishedAt": "2026-10-01T00:00:00.000+00:00",
+    "jobUrl": "https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000003",
+    "descriptionPlain": "Help customers.", "compensation": { "summaryComponents": [] } },
+  { "id": "00000000-0000-4000-8000-000000000004", "title": "Hidden Role", "location": "US - Westmark",
+    "isListed": false, "publishedAt": "2026-10-01T00:00:00.000+00:00", "descriptionPlain": "x" },
+  { "id": "00000000-0000-4000-8000-000000000005", "title": " ", "location": "US - Westmark", "isListed": true, "descriptionPlain": "x" }
+] }
+'@
+$abRows = @(($abJson | ConvertFrom-Json).jobs)
+
+Check 'Ashby board name trimmed'      (Get-AshbyBoard @{ Board = ' exampleoutfitters ' }) 'exampleoutfitters'
+$abBad = try { Get-AshbyBoard @{ Board = 'example/../x' }; 'accepted' } catch { 'refused' }
+Check 'Ashby board name with a slash refused' $abBad 'refused'
+$abNone = try { Get-AshbyBoard @{ Company = 'x' }; 'accepted' } catch { 'refused' }
+Check 'Ashby missing board refused'   $abNone 'refused'
+
+$a1 = ConvertFrom-AshbyJob $abRows[0]
+Check 'Ashby row: title, id and link' ('{0}|{1}|{2}' -f $a1.Title, $a1.Id, $a1.Url) 'Systems Administrator|00000000-0000-4000-8000-000000000001|https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000001'
+Check 'Ashby row: date only, either edition' $a1.Posted '2026-11-02'
+Check 'Ashby row: other places, no repeat' $a1.Location 'US - Westmark | US - Eastland'
+Check 'Ashby row: hybrid is not remote' ($a1.Location -notlike 'Remote*') $true
+Check 'Ashby row: plain text used'    ($a1.Content -like '*Run Intune and Entra ID*' -and $a1.Content -notlike '*ignored*') $true
+Check 'Ashby row: USD band, EUR skipped' ($a1.Content -like 'Pay range: $120,000 - $150,000 per year*') $true
+Check 'Ashby row: pay reader finds it' (Get-PayRange $a1.Content) '$120,000 - $150,000 per year'
+$a2 = ConvertFrom-AshbyJob $abRows[1]
+Check 'Ashby row: remote in front'    $a2.Location 'Remote | US - Westmark'
+Check 'Ashby row: html when no plain text' ($a2.Content -like '*Support & train staff.*') $true
+Check 'Ashby row: hourly band'        (Get-PayRange $a2.Content) '$32.50 - $41 per hour'
+$a3 = ConvertFrom-AshbyJob $abRows[2]
+Check 'Ashby row: isRemote when no workplace type, no double Remote' $a3.Location 'Remote - United States'
+Check 'Ashby row: no band, no pay'    (Get-PayRange $a3.Content) ''
+Check 'Ashby row: unlisted is null'   ($null -eq (ConvertFrom-AshbyJob $abRows[3])) $true
+Check 'Ashby row: blank title is null' ($null -eq (ConvertFrom-AshbyJob $abRows[4])) $true
+
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:abCalls = @(); $script:abBody = $abJson
+function Invoke-Json { param([string]$Uri)
+    $script:abCalls += $Uri
+    if ($Uri -like 'https://api.ashbyhq.com/posting-api/job-board/exampleoutfitters*') { return ($script:abBody | ConvertFrom-Json) }
+    throw "HTTP 404 from the fake API $Uri"
+}
+$ab = @(Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = 'exampleoutfitters' })
+Check 'Ashby: listed rows only'       $ab.Count 3
+Check 'Ashby: one call, with pay'     ($script:abCalls -join ' ') 'https://api.ashbyhq.com/posting-api/job-board/exampleoutfitters?includeCompensation=true'
+Check 'Ashby: key by posting id'      $ab[0].Key 'Ashby|00000000-0000-4000-8000-000000000001'
+Check 'Ashby: pay on the posting'     $ab[0].Pay '$120,000 - $150,000 per year'
+Check 'Ashby: skipped rows are a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN] *Ashby Example Outfitters: skipped 2 row(s)*' }).Count) 1
+$script:abBody = '{ "apiVersion": "1" }'
+$abNo = try { $null = Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = 'exampleoutfitters' }; 'returned' } catch { 'threw' }
+Check 'Ashby: no jobs list fails loudly' $abNo 'threw'
+Remove-Item Function:\Invoke-Json, Function:\Write-Log
+
 # ---- ADP: TWO HOSTS, added 1.9.1 -------------------------------------------
 # Some WorkforceNow employers live on workforcenow.cloud.adp.com and get a 404
 # from workforcenow.adp.com. AdpHost picks the host; a 404 on the first page
@@ -1708,7 +1789,7 @@ Write-Host "`n-- SOURCES: every entry has the keys its provider reads --"
 $needs = @{
     Greenhouse = @('Token'); Lever = @('Token'); Workday = @('WdHost', 'Tenant', 'Site'); iCIMS = @('BaseUrl')
     UltiPro = @('Tenant', 'BoardId'); ADP = @('Cid', 'CcId'); Dayforce = @('Namespace'); Microsoft = @('Queries')
-    Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board')
+    Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board'); Ashby = @('Board')
 }
 $badSrc = @()
 foreach ($s in @($Config.Sources)) {
@@ -1726,6 +1807,9 @@ foreach ($s in @($Config.Sources)) {
     }
     if ([string]$s.Provider -eq 'SmartRecruiters') {
         try { $null = Get-SmartRecruitersBoard $s } catch { $badSrc += "$($s.Company) (SmartRecruiters): $($_.Exception.Message)" }
+    }
+    if ([string]$s.Provider -eq 'Ashby') {
+        try { $null = Get-AshbyBoard $s } catch { $badSrc += "$($s.Company) (Ashby): $($_.Exception.Message)" }
     }
 }
 Check 'every source has its keys'  ($badSrc -join '; ')  ''
@@ -1780,6 +1864,10 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'ApplicantPro feeds is not a tenant' (& $u 'https://feeds.applicantpro.com/site_map_index.xml') 'none'
     Check 'SmartRecruiters board page' (& $u 'https://careers.smartrecruiters.com/ExampleOutfitters1/corporate-positions') "@{ Provider='SmartRecruiters'; Board='ExampleOutfitters1' }"
     Check 'SmartRecruiters posting'    (& $u 'https://jobs.smartrecruiters.com/ExampleOutfitters1/744000000000201-systems-administrator?trid=x') "@{ Provider='SmartRecruiters'; Board='ExampleOutfitters1' }"
+    Check 'Ashby board'                (& $u 'https://jobs.ashbyhq.com/ExampleOutfitters') "@{ Provider='Ashby'; Board='ExampleOutfitters' }"
+    Check 'Ashby posting'              (& $u 'https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000001/application?src=x') "@{ Provider='Ashby'; Board='exampleoutfitters' }"
+    Check 'Ashby API URL'              (& $u 'https://api.ashbyhq.com/posting-api/job-board/exampleoutfitters?includeCompensation=true') "@{ Provider='Ashby'; Board='exampleoutfitters' }"
+    Check 'Ashby api path not a board' (& $u 'https://jobs.ashbyhq.com/api/non-user-graphql') 'none'
     Check 'SmartRecruiters app path is not a board' (& $u 'https://jobs.smartrecruiters.com/oneclick-ui/company/x/job/1') 'none'
     Check 'unknown site'           (& $u 'https://www.example.com/careers')                                'none'
     Check 'blank URL'              (& $u '')                                                               'none'
@@ -1799,6 +1887,7 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'name from Paylocity slug'   (Get-NameFromSource (ConvertFrom-CareersUrl 'https://recruiting.paylocity.com/recruiting/jobs/All/00000000-0000-0000-0000-0000000000aa/Example-Clinic-LLC')) 'Example Clinic LLC'
     Check 'key: ApplicantPro tenant'   (Get-SourceKey @{ Provider='ApplicantPro'; Tenant='ExampleCU' }) 'applicantpro|examplecu'
     Check 'key: SmartRecruiters board' (Get-SourceKey @{ Provider='SmartRecruiters'; Board='ExampleOutfitters1' }) 'smartrecruiters|exampleoutfitters1'
+    Check 'key: Ashby board'           (Get-SourceKey @{ Provider='Ashby'; Board='ExampleOutfitters' }) 'ashby|exampleoutfitters'
     Check 'key: ADP MyJobs site'       (Get-SourceKey @{ Provider='ADP'; MyJobs='ExampleCareers' }) 'adp|myjobs|examplecareers'
     Check 'key: ADP WorkforceNow cid'  (Get-SourceKey @{ Provider='ADP'; Cid='00000000-0000-0000-0000-00000000000A'; CcId='19000101_000001' }) 'adp|00000000-0000-0000-0000-00000000000a'
     Check 'name from Rippling board'   (Get-NameFromSource @{ Provider='Rippling'; Board='example-robotics' }) 'example-robotics'

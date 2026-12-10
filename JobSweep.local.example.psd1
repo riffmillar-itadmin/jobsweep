@@ -192,6 +192,7 @@ Discovery = @{
 #   Paylocity   recruiting.paylocity.com/recruiting/jobs/All/<BoardId> -- the GUID in the board URL
 #   ApplicantPro <Tenant>.applicantpro.com/jobs/          -- Tenant is the subdomain
 #   SmartRecruiters careers.smartrecruiters.com/<Board>  -- Board is in the URL, case and all
+#   Ashby       jobs.ashbyhq.com/<Board>                -- Board is in the URL
 #
 # Start with five or six employers you would actually work for, confirm the
 # sweep returns their postings, then grow the list.
@@ -244,6 +245,10 @@ Sources = @(
     # Board is case-sensitive and may differ from the company name, Example1 for
     # instance: copy it from a posting link, jobs.smartrecruiters.com/<Board>/<id>-<title>.
     @{ Provider='SmartRecruiters'; Company='Example Outfitters'; Board='ExampleOutfitters1' }
+
+    # ---- Ashby: api.ashbyhq.com/posting-api/job-board/<Board>?includeCompensation=true
+    # Board is the first part of the path on jobs.ashbyhq.com/<Board>/<posting id>.
+    @{ Provider='Ashby'; Company='Example Analytics'; Board='exampleanalytics' }
 )
 
 }
