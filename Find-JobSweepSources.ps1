@@ -10,7 +10,7 @@
 
       1. works out the provider and its keys from a careers URL
          (Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP WorkforceNow and MyJobs, Dayforce,
-         Rippling, Paylocity, ApplicantPro, SmartRecruiters)
+         Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby)
       2. or, given only a company name, guesses the slug and probes the providers
          that can be probed by name (Greenhouse, Lever, Dayforce, Rippling)
       3. checks that the board answers, counts its postings, and counts the titles
@@ -214,6 +214,15 @@ function ConvertFrom-CareersUrl {
     if ($m.Success -and $m.Groups[1].Value.ToLower() -notin @('oneclick-ui', 'sr-jobs', 'career-site-ui', 'api', 'static', 'assets', 'search', 'jobs')) {
         return @{ Provider = 'SmartRecruiters'; Board = $m.Groups[1].Value }
     }
+
+    # Ashby (1.17.0): a board or posting at jobs.ashbyhq.com/<Board>[/<id>], or the
+    # job-board API URL. The case in the URL is kept. robots.txt paths on the
+    # jobs host (api, b, meeting) are not boards.
+    $m = [regex]::Match($u, '(?i)^https?://jobs\.ashbyhq\.com/([A-Za-z0-9._-]{2,80})(?:[/?#]|$)')
+    if (-not $m.Success) { $m = [regex]::Match($u, '(?i)^https?://api\.ashbyhq\.com/posting-api/job-board/([A-Za-z0-9._-]{2,80})(?:[/?#]|$)') }
+    if ($m.Success -and $m.Groups[1].Value.ToLower() -notin @('api', 'b', 'meeting')) {
+        return @{ Provider = 'Ashby'; Board = $m.Groups[1].Value }
+    }
     return $null
 }
 
@@ -256,6 +265,7 @@ function Get-SourceKey {
         'Paylocity'  { return 'paylocity|' + (& $g 'BoardId') }
         'ApplicantPro' { return 'applicantpro|' + (& $g 'Tenant') }
         'SmartRecruiters' { return 'smartrecruiters|' + (& $g 'Board') }
+        'Ashby'      { return 'ashby|' + (& $g 'Board') }
         default      { return ([string]$Src.Provider).ToLower() + '|' + (& $g 'Company') }
     }
 }
@@ -304,7 +314,6 @@ function Get-UnsupportedAtsHost {
         'BambooHR'         = 'bamboohr\.com/(careers|jobs)'
         'JazzHR'           = 'applytojob\.com|jazzhr\.com'
         'Workable'         = 'apply\.workable\.com|workable\.com/j/'
-        'Ashby'            = 'jobs\.ashbyhq\.com'
         'Breezy'           = 'breezy\.hr'
         'NEOGOV'           = 'governmentjobs\.com|schooljobs\.com|neogov\.com'
         'PeopleAdmin'      = 'peopleadmin\.com'
@@ -561,6 +570,11 @@ function Invoke-SourceProbe {
                     $r.Answered = $true; $r.Postings = [math]::Max($qty, $titles.Count); $r.Titles = $titles
                     if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first page only' }
                 }
+            }
+            'Ashby' {
+                $j = Invoke-ScoutRequest "https://api.ashbyhq.com/posting-api/job-board/$($Src.Board)"
+                $jobs = @(); if (& $prop $j 'jobs') { $jobs = @($j.jobs | Where-Object { -not ((& $prop $_ 'isListed') -and $_.isListed -eq $false) }) }
+                $r.Answered = $true; $r.Postings = $jobs.Count; $r.Titles = @($jobs | Where-Object { & $prop $_ 'title' } | ForEach-Object { [string]$_.title })
             }
             default { $r.Note = "not probed: run Invoke-JobSweep.ps1 -Source $($Src.Provider) -DryRun with the entry added" }
         }

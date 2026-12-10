@@ -36,8 +36,8 @@
 
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
-    UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro or SmartRecruiters.
-    Omit for all.
+    UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters or
+    Ashby. Omit for all.
 
 .PARAMETER DryRun
     Fetch, screen and report, but do NOT update the seen-state file. Safe to re-run.
@@ -210,6 +210,9 @@
     1.16.4 (2026-12-08): structural, civil, mechanical and geotechnical engineer
     or design titles are excluded; a data center building's structural engineer
     matched 'infrastructure'.
+    1.17.0 (2026-12-09): Ashby provider (jobs.ashbyhq.com/<Board>), read through
+    Ashby's public job-board API in one call, with a USD pay band from its
+    compensation block; the scout and finder recognise Ashby URLs.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -220,7 +223,7 @@ param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
     # profile, else the folder this script lives in.
     [string] $OutputRoot,
-    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters')]
+    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby')]
     [string] $Source,
     [switch] $DryRun,
     [switch] $SkipDetail,
@@ -242,7 +245,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.16.4'
+$JobSweepVersion = '1.17.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1423,6 +1426,106 @@ function Get-LeverJobs {
                     -Posted (Get-JsonValue $j 'createdAt') -Content $body
     }
     if ($noTitle -gt 0) { Write-Log "   Lever $($Src.Company): skipped $noTitle row(s) with no title" 'WARN' }
+    return $out
+}
+
+# ---- Ashby ------------------------------------------------------------------
+# jobs.ashbyhq.com/<Board>, added 1.17.0. Read through Ashby's public job-board
+# API (api.ashbyhq.com/posting-api/job-board/<Board>), which Ashby publishes for
+# exactly this use. jobs.ashbyhq.com's robots.txt closes /api/ on that host only,
+# and this provider never calls it; api.ashbyhq.com serves no robots.txt rules.
+# One call returns every listed posting with its text, so no detail fetch is
+# needed. includeCompensation adds the pay band, which many boards keep out of
+# the description.
+
+function Get-AshbyBoard {
+    <# The board name from a source. Throws on anything that is not a plain name,
+       so a bad entry fails loudly. #>
+    param($Src)
+    $b = ''
+    if ($Src.ContainsKey('Board') -and $Src.Board) { $b = ([string]$Src.Board).Trim() }
+    if ($b -notmatch '^[A-Za-z0-9._-]{2,80}$') { throw "Ashby Board '$b' is not a board name (letters, digits, '.', '-' and '_')" }
+    return $b
+}
+
+function Format-AshbyAmount {
+    <# A pay figure as $-free text with thousands commas, cents only when present. Pure. #>
+    param($Value)
+    $d = [decimal]$Value
+    $ci = [Globalization.CultureInfo]::InvariantCulture
+    if ($d -ne [math]::Floor($d)) { return $d.ToString('#,##0.00', $ci) }
+    return $d.ToString('#,##0', $ci)
+}
+
+function ConvertFrom-AshbyJob {
+    <# One job from the job-board API as @{ Id; Title; Location; Url; Posted;
+       Content }, or $null for a row with no title or one marked unlisted.
+       Location is the posting's location, its other locations after ' | ', and
+       Remote in front for a remote workplace. A USD salary band from the
+       compensation block is put at the top of Content as "Pay range: $a - $b
+       per year" (or per hour), so the shared pay reader finds it. Pure. #>
+    param($Job)
+    if ($null -eq $Job) { return $null }
+    $title = [string](Get-JsonValue $Job 'title')
+    if ([string]::IsNullOrWhiteSpace($title)) { return $null }
+    if ((Get-JsonValue $Job 'isListed') -eq $false) { return $null }
+
+    $places = [System.Collections.Generic.List[string]]::new()
+    $first = ([string](Get-JsonValue $Job 'location')).Trim()
+    if ($first) { $places.Add($first) }
+    foreach ($o in @(Get-JsonValue $Job 'secondaryLocations')) {
+        if ($null -eq $o) { continue }
+        $x = ([string](Get-JsonValue $o 'location')).Trim()
+        if ($x -and -not $places.Contains($x)) { $places.Add($x) }
+    }
+    $wt = [string](Get-JsonValue $Job 'workplaceType')
+    $remote = ($wt -eq 'Remote') -or (-not $wt -and (Get-JsonValue $Job 'isRemote') -eq $true)
+    if ($remote -and -not @($places | Where-Object { $_ -match '(?i)\bremote\b' }).Count) { $places.Insert(0, 'Remote') }
+    $loc = ($places -join ' | ')
+
+    $body = [string](Get-JsonValue $Job 'descriptionPlain')
+    if ([string]::IsNullOrWhiteSpace($body)) { $body = Convert-HtmlToText ([string](Get-JsonValue $Job 'descriptionHtml')) }
+    $comp = Get-JsonValue $Job 'compensation'
+    if ($comp) {
+        foreach ($c in @(Get-JsonValue $comp 'summaryComponents')) {
+            if ($null -eq $c) { continue }
+            if ([string](Get-JsonValue $c 'currencyCode') -ne 'USD') { continue }
+            if ([string](Get-JsonValue $c 'compensationType') -ne 'Salary') { continue }
+            $lo = Get-JsonValue $c 'minValue'; $hi = Get-JsonValue $c 'maxValue'
+            if ($null -eq $lo -or $null -eq $hi) { continue }
+            $iv = [string](Get-JsonValue $c 'interval')
+            $unit = ''
+            if ($iv -match '(?i)HOUR') { $unit = 'per hour' } elseif ($iv -match '(?i)YEAR') { $unit = 'per year' }
+            if (-not $unit) { continue }
+            $body = 'Pay range: $' + (Format-AshbyAmount $lo) + ' - $' + (Format-AshbyAmount $hi) + " $unit`n`n" + $body
+            break
+        }
+    }
+
+    # PowerShell 7's ConvertFrom-Json turns the ISO time into a DateTime; 5.1
+    # leaves it a string. Either way only the UTC date is kept.
+    $posted = ''
+    $pa = Get-JsonValue $Job 'publishedAt'
+    if ($pa -is [datetime]) { $posted = $pa.ToUniversalTime().ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+    elseif ([string]$pa -match '^(\d{4}-\d{2}-\d{2})') { $posted = $Matches[1] }
+    return @{ Id = [string](Get-JsonValue $Job 'id'); Title = $title.Trim(); Location = $loc
+              Url = [string](Get-JsonValue $Job 'jobUrl'); Posted = $posted; Content = $body }
+}
+
+function Get-AshbyJobs {
+    param($Src)
+    $board = Get-AshbyBoard $Src
+    $r = Invoke-Json "https://api.ashbyhq.com/posting-api/job-board/$board`?includeCompensation=true"
+    if ($null -eq $r -or $r.PSObject.Properties.Name -notcontains 'jobs') { throw "Ashby $board : the job-board API answered with no jobs list" }
+    $out = @()
+    $skipped = 0
+    foreach ($j in @($r.jobs)) {
+        $a = ConvertFrom-AshbyJob $j
+        if ($null -eq $a) { $skipped++; continue }
+        $out += New-Posting -Source 'Ashby' -Company $Src.Company -Title $a.Title `
+                    -Location $a.Location -Url $a.Url -ReqId $a.Id -Posted $a.Posted -Content $a.Content
+    }
+    if ($skipped -gt 0) { Write-Log "   Ashby $($Src.Company): skipped $skipped row(s) with no title or unlisted" 'WARN' }
     return $out
 }
 
@@ -3247,6 +3350,7 @@ foreach ($src in $sources) {
             'Paylocity'  { $got = @(Get-PaylocityJobs  $src) }
             'ApplicantPro' { $got = @(Get-ApplicantProJobs $src) }
             'SmartRecruiters' { $got = @(Get-SmartRecruitersJobs $src) }
+            'Ashby'      { $got = @(Get-AshbyJobs      $src) }
         }
         Write-Log "   $($got.Count) postings"
         $all += $got
