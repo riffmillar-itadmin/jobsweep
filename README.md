@@ -403,6 +403,10 @@ decide what ships.
 
 ## Changelog
 
+- **1.17.2** (2026-12-14): the summary that every test script, lint run and
+  scout ends with prints one blank line after the closing RESULT bar, and the
+  next script's first edition header adds none, so test and lint summaries
+  are spaced the same. No sweep changes.
 - **1.17.1** (2026-12-09): iCIMS postings outside the US are read as such.
   - iCIMS writes the place under "Job Locations" as `CC-City` or
     `CC-ST-City`. Only the `US-` form was read, so a London posting kept a
