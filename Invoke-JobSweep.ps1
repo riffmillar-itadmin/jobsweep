@@ -216,6 +216,8 @@
     1.17.1 (2026-12-09): iCIMS reads a non-US "Job Locations" code (UK-London,
     CA-ON-Toronto) into Location as "City, Country", so LocationExclude drops it;
     a blank location had let a London posting through as "not stated".
+    1.17.2 (2026-12-14): the summary every test script, lint run and scout
+    prints ends with a blank line after the RESULT bar.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -248,7 +250,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.1'
+$JobSweepVersion = '1.17.2'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo

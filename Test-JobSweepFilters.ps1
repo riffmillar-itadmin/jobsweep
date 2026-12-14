@@ -58,7 +58,10 @@ if ($BothEditions) {
     # summary is one table that holds the whole result. A run that dies before
     # writing it shows '-' in those columns and fails on its exit code.
     $results = foreach ($exe in 'powershell.exe', 'pwsh') {
-        Write-Host "`n==== $exe ====" -ForegroundColor Cyan
+        # A blank line between the editions, but none before the first: the
+        # summary printed before it, if any, already ends with one.
+        if ($exe -eq 'pwsh') { Write-Host '' }
+        Write-Host "==== $exe ====" -ForegroundColor Cyan
         if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) {
             Write-Host "$exe not found -- cannot test this edition." -ForegroundColor Red
             [pscustomobject][ordered]@{ Edition = $exe; Version = '-'; Profile = '-'; Pass = '-'; Fail = '-'; Skipped = '-'; Result = 'MISSING' }
@@ -1294,6 +1297,17 @@ if (Test-Path -LiteralPath $sumPath) {
     Check 'status: all pass'        (Get-JobSweepStatus -Fail 0 -Skip 0) 'PASS'
     Check 'status: skips'           (Get-JobSweepStatus -Fail 0 -Skip 21) 'PASS WITH SKIPS'
     Check 'status: a fail wins'     (Get-JobSweepStatus -Fail 1 -Skip 21) 'FAIL'
+    # 1.17.2: a blank line after the closing RESULT bar, so the prompt doesn't run into it.
+    $sumLines = @(Write-JobSweepSummary -Script 'Example.ps1' -Pass 1 -Fail 0 -Skip 0 -PassThru 6>$null)
+    Check 'summary ends with a blank line'      $sumLines[-1] ''
+    Check 'summary bar comes before it'         ($sumLines[-2] -match '^#{60,}$') $true
+    Check 'summary RESULT line before the bar'  $sumLines[-3] '##  RESULT: PASS  (Pass 1  Fail 0  Skip 0)'
+    # A lint run after this one starts its first edition with no blank line,
+    # so one blank line follows every RESULT bar.
+    foreach ($n in 'Test-JobSweepFilters.ps1', 'Test-JobSweepLint.ps1') {
+        $txt = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $n))
+        Check "$n first edition header has no leading blank" ($txt -match '"`n==== \$exe') $false
+    }
 }
 
 Check 'Get-JsonValue: missing is null'   ($null -eq (Get-JsonValue ([pscustomobject]@{ a = 1 }) 'title')) $true
