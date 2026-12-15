@@ -106,7 +106,9 @@ function ConvertFrom-CareersUrl {
     if (-not $Url) { return $null }
     $u = $Url.Trim()
 
-    $m = [regex]::Match($u, '(?i)^https?://(?:boards|job-boards)\.greenhouse\.io/(?:embed/job_board\?for=)?([a-z0-9_-]+)')
+    # An EU-hosted board (job-boards.eu.greenhouse.io) is read through the same
+    # boards-api.greenhouse.io API, so it is offered as a plain Greenhouse entry.
+    $m = [regex]::Match($u, '(?i)^https?://(?:boards|job-boards)\.(?:eu\.)?greenhouse\.io/(?:embed/job_board\?for=)?([a-z0-9_-]+)')
     if (-not $m.Success) { $m = [regex]::Match($u, '(?i)^https?://boards-api\.greenhouse\.io/v1/boards/([a-z0-9_-]+)') }
     if ($m.Success -and $m.Groups[1].Value -notin @('embed', 'v1')) {
         return @{ Provider = 'Greenhouse'; Token = $m.Groups[1].Value.ToLower() }

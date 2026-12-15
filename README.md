@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 963 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 967 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -360,8 +360,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  963    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  963    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  967    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  967    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
@@ -403,6 +403,13 @@ decide what ships.
 
 ## Changelog
 
+- **1.17.4** (2026-12-14): the scout and finder recognise EU-hosted Greenhouse
+  boards.
+  - A board on `job-boards.eu.greenhouse.io` (or `boards.eu.greenhouse.io`) was
+    reported as an unrecognised URL, although `boards-api.greenhouse.io` serves
+    it like any other Greenhouse board. It is now offered as a Greenhouse entry
+    with the same token.
+  - 4 new regression cases (967).
 - **1.17.3** (2026-12-14): Posted is a date on both editions.
   - PowerShell 7 turns ISO timestamps into dates while reading JSON, and those
     printed in US format with a time ("12/03/2026 22:14:00") for ADP

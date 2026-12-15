@@ -1911,6 +1911,10 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'Greenhouse job-boards'  (& $u 'https://job-boards.greenhouse.io/example-cloud')                 "@{ Provider='Greenhouse'; Token='example-cloud' }"
     Check 'Greenhouse embed'       (& $u 'https://boards.greenhouse.io/embed/job_board?for=examplebio')    "@{ Provider='Greenhouse'; Token='examplebio' }"
     Check 'Greenhouse API URL'     (& $u 'https://boards-api.greenhouse.io/v1/boards/examplebio/jobs')     "@{ Provider='Greenhouse'; Token='examplebio' }"
+    # Added 1.17.4: an EU-hosted board is served by the same API, so it is a plain Greenhouse entry.
+    Check 'Greenhouse EU job-boards' (& $u 'https://job-boards.eu.greenhouse.io/examplegroupbv/jobs/5000000101') "@{ Provider='Greenhouse'; Token='examplegroupbv' }"
+    Check 'Greenhouse EU boards'   (& $u 'https://boards.eu.greenhouse.io/examplegroupbv')                 "@{ Provider='Greenhouse'; Token='examplegroupbv' }"
+    Check 'Greenhouse EU embed'    (& $u 'https://job-boards.eu.greenhouse.io/embed/job_board?for=examplegroupbv') "@{ Provider='Greenhouse'; Token='examplegroupbv' }"
     Check 'Lever board'            (& $u 'https://jobs.lever.co/example-fintech/abc-123')                  "@{ Provider='Lever'; Token='example-fintech' }"
     Check 'Lever EU not offered'   (& $u 'https://jobs.eu.lever.co/example-fintech')                       'none'
     Check 'Workday tenant host'    (& $u 'https://examplehealth.wd1.myworkdayjobs.com/en-US/External/job/Westmark/Analyst_R1') "@{ Provider='Workday'; WdHost='https://examplehealth.wd1.myworkdayjobs.com'; Tenant='examplehealth'; Site='External' }"
@@ -2186,6 +2190,8 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
 
     $a = Find-AtsReference '<iframe src="https://boards.greenhouse.io/embed/job_board?for=exampleclinic"></iframe>' 'https://x.example.org/careers'
     Check 'ATS: Greenhouse iframe'      ('{0} {1} {2}' -f $a.Kind, $a.Ats, $a.Src.Token) 'supported Greenhouse exampleclinic'
+    $a = Find-AtsReference '<a href="https://job-boards.eu.greenhouse.io/exampleclinic/jobs/5000000101">Apply</a>' 'https://x.example.org/careers'
+    Check 'ATS: Greenhouse EU link'     ('{0} {1} {2}' -f $a.Kind, $a.Ats, $a.Src.Token) 'supported Greenhouse exampleclinic'
     $a = Find-AtsReference '<a href="https://recruiting.paylocity.com/recruiting/jobs/All/00000000-0000-0000-0000-0000000000aa/Example-Clinic">Openings</a>' 'https://x.example.org/careers'
     Check 'ATS: Paylocity link'         ('{0} {1}' -f $a.Kind, $a.Ats) 'supported Paylocity'
     $a = Find-AtsReference '<a href="https://jobs.jobvite.com/exampleclinic/jobs">Jobs</a> <a href="https://boards.greenhouse.io/exampleclinic">GH</a>' 'https://x.example.org/careers'
