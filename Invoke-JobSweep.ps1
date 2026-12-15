@@ -218,6 +218,9 @@
     a blank location had let a London posting through as "not stated".
     1.17.2 (2026-12-14): the summary every test script, lint run and scout
     prints ends with a blank line after the RESULT bar.
+    1.17.3 (2026-12-14): Posted is a yyyy-MM-dd date for ADP (WorkforceNow and
+    MyJobs), Greenhouse and UltiPro on both editions; PowerShell 7 had printed
+    their timestamps as "12/03/2026 22:14:00".
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -250,7 +253,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.2'
+$JobSweepVersion = '1.17.3'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1346,6 +1349,23 @@ function Test-RemoteFlags {
     return $result
 }
 
+function ConvertTo-PostedDate {
+    <# A posted date as yyyy-MM-dd. PowerShell 7 turns an ISO timestamp into a
+       DateTime while parsing JSON, and "$value" then prints it in US format with
+       a time ("12/03/2026 22:14:00"); Windows PowerShell 5.1 keeps the text.
+       Either way the result is the date alone (1.17.3, after an ADP row showed a
+       time later than the sweep itself). A "Z" timestamp arrives as a UTC
+       DateTime and one with no offset as an unspecified one, so both keep the
+       date written in the source. Text that is not a date passes through. #>
+    param($Value)
+    if ($null -eq $Value) { return '' }
+    if ($Value -is [datetimeoffset]) { $Value = $Value.DateTime }
+    if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+    $text = "$Value"
+    if ($text -match '^\s*(\d{4}-\d{2}-\d{2})') { return $Matches[1] }
+    return $text.Trim()
+}
+
 function New-Posting {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Builds a posting object in memory; it changes no system state.')]
@@ -1357,7 +1377,7 @@ function New-Posting {
         Title       = ($Title -replace '\s+',' ').Trim()
         Location    = ($Location -replace '\s+',' ').Trim()
         ReqId       = "$ReqId"
-        Posted      = "$Posted"
+        Posted      = $(if ($Posted -is [datetime] -or $Posted -is [datetimeoffset]) { ConvertTo-PostedDate $Posted } else { "$Posted" })
         Url         = $Url
         Pay         = Get-PayRange $Content
         Degree      = Get-DegreeFlag $Content
@@ -1401,7 +1421,7 @@ function Get-GreenhouseJobs {
         if ($c) { $body = Convert-HtmlToText $c }
         $out += New-Posting -Source 'Greenhouse' -Company $Src.Company -Title $title `
                     -Location $loc -Url (Get-JsonValue $j 'absolute_url') -ReqId (Get-JsonValue $j 'id') `
-                    -Posted (Get-JsonValue $j 'updated_at') -Content $body
+                    -Posted (ConvertTo-PostedDate (Get-JsonValue $j 'updated_at')) -Content $body
     }
     if ($noTitle -gt 0) { Write-Log "   Greenhouse $($Src.Company): skipped $noTitle row(s) with no title" 'WARN' }
     return $out
@@ -1779,7 +1799,7 @@ function Get-AdpJobs {
                 $reqNo = "$($j.clientRequisitionID)"
             }
             $posted = ''
-            if ($j.PSObject.Properties.Name -contains 'postDate') { $posted = $j.postDate }
+            if ($j.PSObject.Properties.Name -contains 'postDate') { $posted = ConvertTo-PostedDate $j.postDate }
             $title = ''
             if ($j.PSObject.Properties.Name -contains 'requisitionTitle') { $title = $j.requisitionTitle }
             if (-not $title) { continue }
@@ -1867,7 +1887,7 @@ function ConvertFrom-AdpMyJobsRequisition {
     $text = Convert-HtmlToText $html
     $url = "https://myjobs.adp.com/$Tenant/cx/job-details?reqId=$id"
     return New-Posting -Source 'ADP' -Company $Company -Title $title -Location $loc -Url $url `
-                -ReqId $id -Posted ([string](Get-JsonValue $Req 'postingDate')) -Content $text
+                -ReqId $id -Posted (ConvertTo-PostedDate (Get-JsonValue $Req 'postingDate')) -Content $text
 }
 
 function Get-AdpMyJobs {
@@ -2128,7 +2148,7 @@ function Get-UltiProJobs {
 
             $posted = ''
             if ($j.PSObject.Properties.Name -contains 'PostedDate' -and $j.PostedDate) {
-                $posted = [string]$j.PostedDate
+                $posted = ConvertTo-PostedDate $j.PostedDate
             }
 
             # Locations is an array of objects; prefer "City, ST" and fall back to the
