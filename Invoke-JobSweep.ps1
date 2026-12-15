@@ -221,6 +221,8 @@
     1.17.3 (2026-12-14): Posted is a yyyy-MM-dd date for ADP (WorkforceNow and
     MyJobs), Greenhouse and UltiPro on both editions; PowerShell 7 had printed
     their timestamps as "12/03/2026 22:14:00".
+    1.17.4 (2026-12-14): the scout and finder recognise EU-hosted Greenhouse
+    boards (job-boards.eu.greenhouse.io), which the same Greenhouse API serves.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -253,7 +255,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.3'
+$JobSweepVersion = '1.17.4'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
