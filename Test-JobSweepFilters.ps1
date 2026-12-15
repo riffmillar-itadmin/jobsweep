@@ -133,7 +133,7 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-SmartRecruitersBoard','ConvertFrom-SmartRecruitersBoard','Get-SmartRecruitersUrl',
           'ConvertFrom-SmartRecruitersJobPage','Get-SmartRecruitersJobs','Add-SmartRecruitersDetail',
           'Get-AshbyBoard','Format-AshbyAmount','ConvertFrom-AshbyJob','Get-AshbyJobs',
-          'Get-IcimsForeignLocation','Add-IcimsDetail')
+          'Get-IcimsForeignLocation','Add-IcimsDetail','ConvertTo-PostedDate')
 $parts = @()
 
 $assign = @($ast.FindAll({ param($n)
@@ -1018,6 +1018,7 @@ Check 'Workday counts the skipped row'       (@($script:testLog | Where-Object {
 Check 'Workday: skipped row is not a shortfall' (@($script:testLog | Where-Object { $_ -like '*UNDER-COLLECTED*' }).Count) 0
 $gh = @(Get-GreenhouseJobs @{ Company = 'Example Biotech'; Token = 'example-biotech' })
 Check 'Greenhouse skips a titleless row'      (($gh | ForEach-Object Title) -join ', ') 'IT Analyst'
+Check 'Greenhouse posted as a date'          $gh[0].Posted '2026-11-09'
 $lv = @(Get-LeverJobs @{ Company = 'Example Fintech'; Token = 'example-fintech' })
 Check 'Lever skips a titleless row'           (($lv | ForEach-Object Title) -join ', ') 'Help Desk Lead'
 Remove-Item Function:\Invoke-Json
@@ -1661,6 +1662,24 @@ $abNo = try { $null = Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = '
 Check 'Ashby: no jobs list fails loudly' $abNo 'threw'
 Remove-Item Function:\Invoke-Json, Function:\Write-Log
 
+# ---- POSTED DATES, added 1.17.3 ----------------------------------------------
+# PowerShell 7 turns ISO timestamps into DateTime while parsing JSON, and a
+# DateTime in a string prints in US format with a time. ADP, Greenhouse and
+# UltiPro rows showed "12/03/2026 22:14:00"; 5.1 kept the ISO text.
+Write-Host "`n-- Posted: a date on both editions --"
+Check 'Posted: UTC DateTime keeps its date'   (ConvertTo-PostedDate ([datetime]::new(2026, 12, 3, 22, 14, 0, [DateTimeKind]::Utc))) '2026-12-03'
+Check 'Posted: unspecified DateTime'          (ConvertTo-PostedDate ([datetime]::new(2026, 12, 3, 22, 14, 0))) '2026-12-03'
+Check 'Posted: DateTimeOffset as written'     (ConvertTo-PostedDate ([datetimeoffset]::new(2026, 12, 3, 22, 14, 0, [timespan]::FromHours(-8)))) '2026-12-03'
+Check 'Posted: ISO text to its date'          (ConvertTo-PostedDate '2026-11-20T22:42:18Z') '2026-11-20'
+Check 'Posted: a date stays a date'           (ConvertTo-PostedDate '2026-11-09') '2026-11-09'
+Check 'Posted: other text passes through'     (ConvertTo-PostedDate 'Posted 3 Days Ago') 'Posted 3 Days Ago'
+Check 'Posted: nothing is empty'              (ConvertTo-PostedDate $null) ''
+$pdJson = '{ "postDate": "2026-12-03T22:14:00Z", "plain": "2026-12-03T22:14:00" }' | ConvertFrom-Json
+Check 'Posted: Z timestamp from JSON'         (ConvertTo-PostedDate $pdJson.postDate) '2026-12-03'
+Check 'Posted: no-offset timestamp from JSON' (ConvertTo-PostedDate $pdJson.plain) '2026-12-03'
+Check 'New-Posting: a DateTime is never US format' (New-Posting -Source 'ADP' -Company 'X' -Title 'T' -Location '' -Url '' -ReqId '1' -Posted ([datetime]::new(2026, 12, 3, 22, 14, 0, [DateTimeKind]::Utc)) -Content '').Posted '2026-12-03'
+Check 'New-Posting: text kept as it is'       (New-Posting -Source 'Workday' -Company 'X' -Title 'T' -Location '' -Url '' -ReqId '1' -Posted 'Posted Today' -Content '').Posted 'Posted Today'
+
 # ---- iCIMS NON-US LOCATIONS, added 1.17.1 -----------------------------------
 # iCIMS puts the place under a "Job Locations" label as CC-City or CC-ST-City.
 # Only US-ST-City was read, so a UK-London posting kept a blank Location and
@@ -1748,6 +1767,7 @@ Check 'ADP cloud: no 404, no failover'           (@($script:testLog | Where-Obje
 Check 'ADP cloud: posting url on the cloud host' $adpSet[0].Url 'https://workforcenow.cloud.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=00000000-0000-0000-0000-000000000000&ccId=19000101_000003&lang=en_US&jobId=9000000001'
 Check 'ADP cloud: detail on the cloud host'      ($adpSet[0].DetailPath -like 'https://workforcenow.cloud.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/9000000001?cid=*') $true
 Check 'ADP cloud: place and requisition'         ('{0} | {1}' -f $adpSet[0].Location, $adpSet[0].ReqId) 'Harborview, WM | R-101'
+Check 'ADP cloud: posted as a date'              $adpSet[0].Posted '2026-11-02'
 
 # no AdpHost: the plain host 404s, the cloud host answers, and the log says so
 $script:adpCalls = @(); $script:testLog = @()
@@ -1793,6 +1813,9 @@ Check 'MyJobs row: posting url'                 $mjP.Url 'https://myjobs.adp.com
 Check 'MyJobs row: description and qualifications read' (($mjP.Content -like '*Windows estate*') -and ($mjP.Content -like '*Pay range*')) $true
 Check 'MyJobs row: pay from the text'           ($mjP.Pay -like '*70,000*80,000*') $true
 Check 'MyJobs row: no detail call needed'       ($mjP.PSObject.Properties.Name -contains 'DetailPath') $false
+Check 'MyJobs row: posted as a date'            $mjP.Posted '2026-11-20'
+$mjReq.postingDate = [datetime]::new(2026, 11, 20, 22, 42, 18, [DateTimeKind]::Utc)
+Check 'MyJobs row: a DateTime posted as a date' (ConvertFrom-AdpMyJobsRequisition $mjReq 'Example Port Services' 'examplecareers').Posted '2026-11-20'
 Check 'MyJobs row: no title, no posting'        ($null -eq (ConvertFrom-AdpMyJobsRequisition ([pscustomobject]@{ reqId = '1' }) 'X' 'x')) $true
 $mjNoPlace = ConvertFrom-AdpMyJobsRequisition ([pscustomobject]@{ reqId = '2'; jobTitle = 'Help Desk Analyst' }) 'X' 'x'
 Check 'MyJobs row: no location, still read'     ('{0}|{1}' -f $mjNoPlace.Title, $mjNoPlace.Location) 'Help Desk Analyst|'
