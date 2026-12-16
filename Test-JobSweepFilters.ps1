@@ -1078,6 +1078,7 @@ Add-RipplingDetail $rp[0]
 Check 'Rippling detail: role text first'      ($rp[0].Content -like 'Run Intune and Entra ID.*Example Robotics builds things.') $true
 Check 'Rippling detail: pay across tiers'     $rp[0].Pay '$76,000 - $95,000'
 Check 'Rippling detail: posted date'          ($rp[0].Posted -like '2026-11-0*') $true
+Check 'Rippling detail: date only (1.17.5)'   $rp[0].Posted '2026-11-02'
 Add-RipplingDetail $rp[1]
 Check 'Rippling detail: failure is a warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') -and $_ -like '*detail fetch failed for Example Robotics / IT Support Specialist*' }).Count) 1
 Check 'Rippling detail: failure keeps row'    $rp[1].Title 'IT Support Specialist'
@@ -1679,6 +1680,15 @@ Check 'Posted: Z timestamp from JSON'         (ConvertTo-PostedDate $pdJson.post
 Check 'Posted: no-offset timestamp from JSON' (ConvertTo-PostedDate $pdJson.plain) '2026-12-03'
 Check 'New-Posting: a DateTime is never US format' (New-Posting -Source 'ADP' -Company 'X' -Title 'T' -Location '' -Url '' -ReqId '1' -Posted ([datetime]::new(2026, 12, 3, 22, 14, 0, [DateTimeKind]::Utc)) -Content '').Posted '2026-12-03'
 Check 'New-Posting: text kept as it is'       (New-Posting -Source 'Workday' -Company 'X' -Title 'T' -Location '' -Url '' -ReqId '1' -Posted 'Posted Today' -Content '').Posted 'Posted Today'
+# Added 1.17.5: every provider's Posted goes through ConvertTo-PostedDate. iCIMS
+# wrote "2026-12-14T15:26:24-05:00", Rippling and Dayforce wrote full ISO times,
+# and Lever wrote createdAt as raw epoch milliseconds.
+Check 'Posted: ISO with offset keeps its date'  (ConvertTo-PostedDate '2026-12-14T15:26:24-05:00') '2026-12-14'
+Check 'Posted: epoch milliseconds (Lever)'      (ConvertTo-PostedDate 1797206400000) '2026-12-14'
+Check 'Posted: epoch seconds'                   (ConvertTo-PostedDate '1797206400') '2026-12-14'
+Check 'Posted: a short number passes through'   (ConvertTo-PostedDate 1) '1'
+Check 'New-Posting: iCIMS timestamp is a date'  (New-Posting -Source 'iCIMS' -Company 'X' -Title 'T' -Location '' -Url '' -ReqId '1' -Posted '2026-12-14T15:26:24-05:00' -Content '').Posted '2026-12-14'
+Check 'New-Posting: Lever epoch is a date'      (New-Posting -Source 'Lever' -Company 'X' -Title 'T' -Location '' -Url '' -ReqId '1' -Posted 1797206400000 -Content '').Posted '2026-12-14'
 
 # ---- iCIMS NON-US LOCATIONS, added 1.17.1 -----------------------------------
 # iCIMS puts the place under a "Job Locations" label as CC-City or CC-ST-City.
