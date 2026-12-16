@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 986 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1013 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -68,7 +68,8 @@ Copy-Item JobSweep.local.example.psd1 JobSweep.local.psd1
 #    ...edit it: LocationInclude, CommuteExclude, real ATS tokens in Sources,
 #    ClearanceScreen (will you take a job that needs a clearance you don't
 #    hold?), DegreeScreen (will you apply where a degree is required with no
-#    equivalency clause?), and optionally OutputRoot.
+#    equivalency clause?), PayFloor and TravelMax (your pay and travel limits),
+#    and optionally OutputRoot.
 
 # 3. Point the suite at your profile to see what your own rules do. Checks that
 #    name the example's fictional towns are skipped and counted; assert your own
@@ -128,6 +129,16 @@ with no equivalency clause (no *"or equivalent experience"*, *"in lieu of"*).
 `CHECK` note, and `'off'` leaves no note. A posting that accepts equivalent
 experience is never dropped. The degree is read from prose and can be misread,
 so a dropped posting stays in `screened.csv` with its reason.
+
+**Pay and travel**: `PayFloor` is a yearly figure. A posting whose stated pay
+tops out below it is screened out; hourly pay counts at 2,080 hours, weekly at
+52 and monthly at 12, and a range with no unit is read as hourly under $300 and
+yearly from $20,000, with anything between left alone. Only the top of the
+range counts, so a wide band that reaches your floor is kept. `TravelMax` is a
+percentage: a posting that states more travel than that ("up to 75% travel",
+"10-20% travel" counts as 20) is screened out, and one at or under it keeps its
+`CHECK` note. Both are `0` (off) until you set them, and a posting that states
+no pay or no travel figure is always kept.
 
 **Applied postings**: the seen-state (`Sweeps\_seen.json`) only knows what the
 sweep itself has reported. A posting you applied to from somewhere else, or one
@@ -360,8 +371,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  986    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  986    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1013    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1013    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
@@ -403,6 +414,16 @@ decide what ships.
 
 ## Changelog
 
+- **1.18.0** (2026-12-15): pay floor and travel limit.
+  - New local-profile keys `PayFloor` (yearly) and `TravelMax` (percent). A
+    posting whose stated pay tops out below the floor, or that states more
+    travel than the limit, is screened out with the figures in its reason.
+  - Hourly, weekly and monthly pay are worked out to a year; a range with no
+    unit is judged by its size, and a monthly-sized one is left alone. The top
+    of the range counts, so a band that reaches the floor is kept.
+  - Both are off until set, and a posting that states neither is kept. The
+    example profile sets both to `0`.
+  - 27 new regression cases (1013).
 - **1.17.6** (2026-12-15): licensing for clinicians and care providers is
   screened out.
   - The bare `licensing` title include let through "Licensing Senior Associate"
