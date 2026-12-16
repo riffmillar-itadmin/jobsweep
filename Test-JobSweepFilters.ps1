@@ -116,7 +116,7 @@ if ($parseErrors) {
 $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteTitle','Test-RemoteFlags',
           'Test-LicenceRequired','Get-DegreeFlag','Get-PayRange','Repair-TitleCase','Test-DeveloperRole',
           'Test-PhysicalDemand','Test-IsRequisitionId','Test-LooksLikeLocationList','Resolve-WorkdayBullets',
-          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Merge-JobSweepProfile',
+          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Merge-JobSweepProfile',
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
           'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','Get-LeverJobs',
@@ -731,6 +731,23 @@ Check 'non-licensing title not judged'  (& $bl 'Retail Systems Engineer' $brandT
 Check 'blank title safe'                (& $bl '' $brandText)                                    'keep'
 # The rule sits behind TitleProtect: the brand title still passes the title screen.
 Check 'title screen still protects'     ((Test-TitleMatch 'Licensing Manager - Toys & Games').Reason) 'title protected: licens.*manager'
+
+Write-Host "`n-- PROVIDER LICENSING: clinician and care-provider licensing (added 2026-12-15, 1.17.6) --"
+$pl = { param($ti, $tx) $h = @(Test-ProviderLicensing $ti $tx); if ($h.Count) { $h -join ', ' } else { 'keep' } }
+$careText = 'Support all licensing operations as we expand into new states and provider types. Track each clinician through state licensing boards, credentialing and payer enrollment.'
+Check 'care text drops plain title'      (& $pl 'Licensing Senior Associate' $careText)               'provider network, clinicians, state licensing, credentialing, payers'
+Check 'provider in title drops'          (& $pl 'Provider Licensing Specialist' '')                   'provider'
+Check 'clinical in title drops'          (& $pl 'Clinical Licensing Coordinator' $swText)             'clinical'
+Check 'software text keeps plain title'  (& $pl 'Licensing Senior Associate' $swText)                 'keep'
+Check 'software words win'               (& $pl 'Licensing Analyst' ($careText + ' ' + $swText))      'keep'
+Check 'one care word not enough'         (& $pl 'Licensing Analyst' 'Licences for our patients portal vendors.') 'keep'
+Check 'no text, no verdict'              (& $pl 'Licensing Senior Associate' '')                     'keep'
+Check 'Software Licensing kept'          (& $pl 'Software Licensing Analyst' $careText)               'keep'
+Check 'IT Licensing kept'                (& $pl 'IT Contracts & Licensing Specialist III' $careText)  'keep'
+Check 'non-licensing title not judged'   (& $pl 'Clinical Systems Analyst' $careText)                 'keep'
+Check 'blank title safe'                 (& $pl '' $careText)                                         'keep'
+# The bare 'licensing' include still lets the title through; the gate decides.
+Check 'title screen still passes it'     ((Test-TitleMatch 'Licensing Senior Associate').Ok)          $true
 
 Write-Host "`n-- APPLIED LIST: Sweeps\_applied.txt keys and URLs (added 2026-11-24) --"
 $appLines = @(
