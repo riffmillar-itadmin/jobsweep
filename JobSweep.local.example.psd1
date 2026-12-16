@@ -100,6 +100,15 @@ RemoteBlock = @(
 # to tighten. Unambiguous "physically demanding" language screens out regardless.
 LiftingLimitLb = 50
 
+# ---- PAY FLOOR AND TRAVEL LIMIT (1.18.0) ----
+#
+# Both are off (0) unless set. PayFloor is a YEARLY figure: a posting whose
+# stated pay tops out below it is screened out (hourly pay counts at 2,080 hours).
+# TravelMax is a percentage: a posting stating more travel than this is screened
+# out. A posting that states no pay, or no travel figure, is always kept.
+PayFloor  = 0
+TravelMax = 0
+
 # ---- SECURITY CLEARANCE ----
 #
 # A QUESTION ONLY YOU CAN ANSWER: will you take a job that needs an active Secret,

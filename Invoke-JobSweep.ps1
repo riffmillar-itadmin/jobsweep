@@ -229,6 +229,10 @@
     1.17.6 (2026-12-15): Test-ProviderLicensing drops a licensing title about
     licensing clinicians or care providers, not software ("Licensing Senior
     Associate" at a clinic matched the bare 'licensing' include).
+    1.18.0 (2026-12-15): PayFloor and TravelMax in the local profile. A posting
+    whose stated pay tops out below PayFloor (yearly; hourly at 2,080 hours), or
+    that states more travel than TravelMax percent, is screened out. Both are off
+    until set, and a posting that states neither is kept.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -261,7 +265,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.6'
+$JobSweepVersion = '1.18.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -432,7 +436,7 @@ function Merge-JobSweepProfile {
         [string[]] $KnownKeys = @(
             'TitleInclude','TitleProtect','TitleExclude',
             'LocationExclude','CommuteExclude','LocationInclude',
-            'RemoteBlock','LiftingLimitLb','ClearanceScreen','DegreeScreen','Sources','OutputRoot',
+            'RemoteBlock','LiftingLimitLb','PayFloor','TravelMax','ClearanceScreen','DegreeScreen','Sources','OutputRoot',
             'Discovery'
         )
     )
@@ -844,6 +848,75 @@ function Test-ClearanceRequired {
         $hits += [pscustomobject]@{ Level = 'check'; Why = (@($soft | Select-Object -Unique) -join '; ') }
     }
     return $hits
+}
+
+function Get-AnnualPayTop {
+    <# The top of a Pay range (as Get-PayRange writes it) as a yearly figure, or 0
+       when it cannot be told. Added 2026-12-15 (1.18.0) for PayFloor.
+
+       The highest number in the range is the top ("$70k" is 70,000). An hourly
+       figure is worked out at 2,080 hours, weekly at 52 and monthly at 12. With
+       no unit, a top under 300 is read as hourly and one of 20,000 or more as
+       yearly; anything between (a monthly salary looks like $8,500-$11,800) is
+       left undecided (0) rather than guessed. Every number counts, so the top of
+       "$62,000-71,000" is 71,000 although it has no dollar sign. #>
+    param([string]$Pay)
+    if ([string]::IsNullOrWhiteSpace($Pay)) { return 0 }
+    $nums = @([regex]::Matches($Pay, '(?i)(\d[\d,]*(?:\.\d+)?)\s*(k\b)?') | ForEach-Object {
+        $n = [double]::Parse(($_.Groups[1].Value -replace ',', ''), [Globalization.CultureInfo]::InvariantCulture)
+        if ($_.Groups[2].Success) { $n * 1000 } else { $n }
+    })
+    if ($nums.Count -eq 0) { return 0 }
+    $top = ($nums | Measure-Object -Maximum).Maximum
+    if ($Pay -match '(?i)/\s*hr\b|\bper\s+hour\b|\ban\s+hour\b|\bhourly\b|/\s*hour\b') { return $top * 2080 }
+    if ($Pay -match '(?i)\bper\s+week\b|\bweekly\b|/\s*w(ee)?k\b') { return $top * 52 }
+    if ($Pay -match '(?i)\bper\s+month\b|\bmonthly\b|/\s*mo(nth)?\b') { return $top * 12 }
+    if ($Pay -match '(?i)\bper\s+(year|annum)\b|\bannual(ly)?\b|\byearly\b|/\s*yr\b|/\s*year\b') { return $top }
+    if ($top -lt 300) { return $top * 2080 }
+    if ($top -ge 20000) { return $top }
+    return 0
+}
+
+function Test-PayFloor {
+    <# The reason a posting's stated pay tops out below PayFloor (a yearly figure
+       in your local profile), or '' when it does not, the pay is not stated, or
+       PayFloor is not set. Added 2026-12-15 (1.18.0) after an hourly posting
+       far under the maintainer's floor reached the candidates. Only the TOP of the range counts, so a
+       wide band that reaches the floor is kept. #>
+    param([string]$Pay, [double]$Floor = 0)
+    if ($Floor -le 0) {
+        $Floor = if ($Config -and $Config.ContainsKey('PayFloor') -and [double]$Config.PayFloor -gt 0) { [double]$Config.PayFloor } else { 0 }
+    }
+    if ($Floor -le 0) { return '' }
+    $top = Get-AnnualPayTop $Pay
+    if ($top -le 0 -or $top -ge $Floor) { return '' }
+    $ci = [Globalization.CultureInfo]::InvariantCulture
+    return ('pay tops out at about ${0} a year ({1}), floor is ${2}' -f $top.ToString('#,##0', $ci), $Pay.Trim(), $Floor.ToString('#,##0', $ci))
+}
+
+function Test-TravelLimit {
+    <# The reason a posting states more travel than TravelMax (a percentage in
+       your local profile), or '' when it does not, states none, or TravelMax is
+       not set. Added 2026-12-15 (1.18.0) after an "up to 75% travel" posting was
+       kept with only a CHECK note. The highest percentage in a travel phrase
+       counts ("10-20% travel" is 20). A stated figure at or under the limit keeps
+       the existing CHECK note. #>
+    param([string]$Text, [int]$Max = 0)
+    if ($Max -le 0) {
+        $Max = if ($Config -and $Config.ContainsKey('TravelMax') -and [int]$Config.TravelMax -gt 0) { [int]$Config.TravelMax } else { 0 }
+    }
+    if ($Max -le 0 -or [string]::IsNullOrWhiteSpace($Text)) { return '' }
+    $pct = '(\d{1,3})\s*%?\s*(?:-|\u2013|\u2014|to)?\s*(\d{1,3})?\s*%'
+    $worst = 0
+    foreach ($re in @("(?i)\btravel\w*\b[^.;%`r`n]{0,40}?$pct", "(?i)$pct[^.;`r`n]{0,25}?\btravel")) {
+        foreach ($m in [regex]::Matches($Text, $re)) {
+            foreach ($g in 1, 2) {
+                if ($m.Groups[$g].Success) { $v = [int]$m.Groups[$g].Value; if ($v -le 100 -and $v -gt $worst) { $worst = $v } }
+            }
+        }
+    }
+    if ($worst -gt $Max) { return ('travel up to {0}% stated, limit is {1}%' -f $worst, $Max) }
+    return ''
 }
 
 function Test-PhysicalDemand {
@@ -3542,6 +3615,12 @@ if (-not $SkipDetail) {
             $p.Reason = 'physical requirement: ' + (($physOut | ForEach-Object { $_.Why }) -join '; ')
             continue
         }
+        # Pay floor and travel limit, added 2026-12-15 (1.18.0). Both are off until
+        # PayFloor / TravelMax are set, and a posting that states neither is kept.
+        $payMiss = Test-PayFloor $p.Pay
+        if ($payMiss) { $p.Screen = 'out'; $p.Reason = $payMiss; continue }
+        $travelMiss = Test-TravelLimit $p.Content
+        if ($travelMiss) { $p.Screen = 'out'; $p.Reason = $travelMiss; continue }
         $physChk = @($phys | Where-Object { $_.Level -eq 'check' })
         if ($physChk.Count -gt 0) {
             $p.Reason = ($p.Reason + ' | CHECK physical: ' + (($physChk | ForEach-Object { $_.Why }) -join '; ')).Trim(' |')

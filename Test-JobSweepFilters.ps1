@@ -115,7 +115,7 @@ if ($parseErrors) {
 
 $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteTitle','Test-RemoteFlags',
           'Test-LicenceRequired','Get-DegreeFlag','Get-PayRange','Repair-TitleCase','Test-DeveloperRole',
-          'Test-PhysicalDemand','Test-IsRequisitionId','Test-LooksLikeLocationList','Resolve-WorkdayBullets',
+          'Test-PhysicalDemand','Get-AnnualPayTop','Test-PayFloor','Test-TravelLimit','Test-IsRequisitionId','Test-LooksLikeLocationList','Resolve-WorkdayBullets',
           'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Merge-JobSweepProfile',
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
@@ -731,6 +731,35 @@ Check 'non-licensing title not judged'  (& $bl 'Retail Systems Engineer' $brandT
 Check 'blank title safe'                (& $bl '' $brandText)                                    'keep'
 # The rule sits behind TitleProtect: the brand title still passes the title screen.
 Check 'title screen still protects'     ((Test-TitleMatch 'Licensing Manager - Toys & Games').Reason) 'title protected: licens.*manager'
+
+Write-Host "`n-- PAY FLOOR AND TRAVEL LIMIT (added 2026-12-15, 1.18.0) --"
+Check 'pay top: hourly x 2080'           (Get-AnnualPayTop '$21.50 - $27.50 per hour')        57200
+Check 'pay top: /Hr form'                (Get-AnnualPayTop '$18.00 - USD $21.00 /Hr')          43680
+Check 'pay top: yearly'                  (Get-AnnualPayTop '$61,000-$72,000 per year')         72000
+Check 'pay top: k figures'               (Get-AnnualPayTop '$70k to $150k')                    150000
+Check 'pay top: no unit, hourly size'    (Get-AnnualPayTop '$21.40-$33.80')                    70304
+Check 'pay top: no unit, yearly size'    (Get-AnnualPayTop '$74,000-$82,500')                  82500
+Check 'pay top: monthly x 12'            (Get-AnnualPayTop '$6,000 - $7,000 per month')        84000
+Check 'pay top: undecidable is 0'        (Get-AnnualPayTop '$1,500 - $2,000')                  0
+Check 'pay top: monthly-sized, no unit'  (Get-AnnualPayTop '$8,500-$11,800')                   0
+Check 'pay top: second figure without $' (Get-AnnualPayTop '$62,000-71,000')                   71000
+Check 'pay top: blank is 0'              (Get-AnnualPayTop '')                                 0
+Check 'floor: hourly band under drops'   (Test-PayFloor '$21.50 - $27.50 per hour' 75000)     'pay tops out at about $57,200 a year ($21.50 - $27.50 per hour), floor is $75,000'
+Check 'floor: yearly band under drops'   ([bool](Test-PayFloor '$61,000-$72,000 per year' 75000)) $true
+Check 'floor: band reaching it is kept'  (Test-PayFloor '$68,000-$76,500' 75000)              ''
+Check 'floor: top exactly at floor kept' (Test-PayFloor '$65,000 - $75,000 per year' 75000)   ''
+Check 'floor: unstated pay kept'         (Test-PayFloor '' 75000)                             ''
+Check 'floor: undecidable pay kept'      (Test-PayFloor '$1,500 - $2,000' 75000)              ''
+Check 'floor: off when not set'          (Test-PayFloor '$21.50 - $27.50 per hour')           ''
+Check 'travel: up to 75% drops'          (Test-TravelLimit 'This is a contract-to-hire position with up to 75% travel.' 25) 'travel up to 75% stated, limit is 25%'
+Check 'travel: travel up to 50% drops'   ([bool](Test-TravelLimit 'Travel up to 50% within the region.' 25)) $true
+Check 'travel: range uses its top'       (Test-TravelLimit 'Approximately 10-20% travel may be required.' 15) 'travel up to 20% stated, limit is 15%'
+Check 'travel: en dash range'            (Test-TravelLimit ("Approximately 10" + [char]0x2013 + "20% travel may be required.") 25) ''
+Check 'travel: at the limit kept'        (Test-TravelLimit 'Travel: up to 25% of the time.' 25) ''
+Check 'travel: no figure kept'           (Test-TravelLimit 'Occasional travel to customer sites.' 25) ''
+Check 'travel: other percent ignored'    (Test-TravelLimit 'We match 401(k) at 100%. Travel is rare.' 25) ''
+Check 'travel: off when not set'         (Test-TravelLimit 'up to 75% travel')                ''
+Check 'travel: blank text kept'          (Test-TravelLimit '' 25)                             ''
 
 Write-Host "`n-- PROVIDER LICENSING: clinician and care-provider licensing (added 2026-12-15, 1.17.6) --"
 $pl = { param($ti, $tx) $h = @(Test-ProviderLicensing $ti $tx); if ($h.Count) { $h -join ', ' } else { 'keep' } }
