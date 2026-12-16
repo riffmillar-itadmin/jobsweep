@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 967 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 974 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -360,8 +360,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  967    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  967    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  974    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  974    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
@@ -403,6 +403,15 @@ decide what ships.
 
 ## Changelog
 
+- **1.17.5** (2026-12-15): Posted is a date for every provider.
+  - 1.17.3 fixed ADP, Greenhouse and UltiPro, but iCIMS
+    (`2026-12-14T15:26:24-05:00`), Rippling and Dayforce still wrote full
+    timestamps, Lever wrote `createdAt` as epoch milliseconds, and a date filled
+    in from a detail page skipped the conversion.
+  - Every posting's Posted now goes through one converter: a timestamp keeps the
+    date written in the source, and a Unix time becomes its UTC date. Text such
+    as Workday's "Posted 3 Days Ago" is kept as it is.
+  - 7 new regression cases (974).
 - **1.17.4** (2026-12-14): the scout and finder recognise EU-hosted Greenhouse
   boards.
   - A board on `job-boards.eu.greenhouse.io` (or `boards.eu.greenhouse.io`) was

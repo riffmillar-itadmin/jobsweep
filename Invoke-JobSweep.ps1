@@ -223,6 +223,9 @@
     their timestamps as "12/03/2026 22:14:00".
     1.17.4 (2026-12-14): the scout and finder recognise EU-hosted Greenhouse
     boards (job-boards.eu.greenhouse.io), which the same Greenhouse API serves.
+    1.17.5 (2026-12-15): Posted is a yyyy-MM-dd date for every provider. iCIMS,
+    Rippling and Dayforce still wrote full timestamps, Lever wrote epoch
+    milliseconds, and detail-page fill-ins skipped the 1.17.3 conversion.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -255,7 +258,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.4'
+$JobSweepVersion = '1.17.5'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1358,14 +1361,19 @@ function ConvertTo-PostedDate {
        Either way the result is the date alone (1.17.3, after an ADP row showed a
        time later than the sweep itself). A "Z" timestamp arrives as a UTC
        DateTime and one with no offset as an unspecified one, so both keep the
-       date written in the source. Text that is not a date passes through. #>
+       date written in the source. Text that is not a date passes through.
+       Since 1.17.5 every posting goes through here (New-Posting and the detail
+       fill-ins), and a Unix time in seconds (10 digits) or milliseconds (13
+       digits, Lever's createdAt) becomes its UTC date. #>
     param($Value)
     if ($null -eq $Value) { return '' }
     if ($Value -is [datetimeoffset]) { $Value = $Value.DateTime }
     if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
-    $text = "$Value"
-    if ($text -match '^\s*(\d{4}-\d{2}-\d{2})') { return $Matches[1] }
-    return $text.Trim()
+    $text = "$Value".Trim()
+    if ($text -match '^\d{4}-\d{2}-\d{2}') { return $Matches[0] }
+    if ($text -match '^\d{13}$') { return [datetimeoffset]::FromUnixTimeMilliseconds([int64]$text).UtcDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+    if ($text -match '^\d{10}$') { return [datetimeoffset]::FromUnixTimeSeconds([int64]$text).UtcDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+    return $text
 }
 
 function New-Posting {
@@ -1379,7 +1387,7 @@ function New-Posting {
         Title       = ($Title -replace '\s+',' ').Trim()
         Location    = ($Location -replace '\s+',' ').Trim()
         ReqId       = "$ReqId"
-        Posted      = $(if ($Posted -is [datetime] -or $Posted -is [datetimeoffset]) { ConvertTo-PostedDate $Posted } else { "$Posted" })
+        Posted      = ConvertTo-PostedDate $Posted
         Url         = $Url
         Pay         = Get-PayRange $Content
         Degree      = Get-DegreeFlag $Content
@@ -2753,7 +2761,7 @@ function Add-RipplingDetail {
         $Posting.Degree       = Get-DegreeFlag $Posting.Content
         $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
         $posted = ConvertTo-IsoText (Get-JsonValue $d 'createdOn')
-        if ($posted) { $Posting.Posted = $posted }
+        if ($posted) { $Posting.Posted = ConvertTo-PostedDate $posted }
     } catch {
         Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
     }
@@ -3088,7 +3096,7 @@ function Add-ApplicantProDetail {
             $Posting.Pay          = $pay
             $Posting.Degree       = Get-DegreeFlag $Posting.Content
             $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
-            if (-not $Posting.Posted -and $d.Posted) { $Posting.Posted = $d.Posted }
+            if (-not $Posting.Posted -and $d.Posted) { $Posting.Posted = ConvertTo-PostedDate $d.Posted }
         }
     } catch {
         Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
@@ -3278,7 +3286,7 @@ function Add-SmartRecruitersDetail {
         } else {
             $Posting.Content = $d.Content
             if ($d.Location) { $Posting.Location = $d.Location }
-            if ($d.Posted -and -not $Posting.Posted) { $Posting.Posted = $d.Posted }
+            if ($d.Posted -and -not $Posting.Posted) { $Posting.Posted = ConvertTo-PostedDate $d.Posted }
             $Posting.Pay          = Get-PayRange $d.Content
             $Posting.Degree       = Get-DegreeFlag $Posting.Content
             $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
