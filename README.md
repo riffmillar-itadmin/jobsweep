@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 974 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 986 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -360,8 +360,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  974    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  974    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1  986    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1  986    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
@@ -403,6 +403,21 @@ decide what ships.
 
 ## Changelog
 
+- **1.17.6** (2026-12-15): licensing for clinicians and care providers is
+  screened out.
+  - The bare `licensing` title include let through "Licensing Senior Associate"
+    at a clinic, a job licensing clinicians in new states, not managing software
+    licences.
+  - A new gate, built like the brand-licensing one from 1.16.2, drops a
+    licensing title when the title names clinical or provider work, or the text
+    has two provider-licensing words (provider network, clinicians, patients,
+    state licensing boards, credentialing, payers) and no software-licensing
+    word. A title naming software or IT is never judged, and no text means no
+    verdict.
+  - Replayed over 272 saved candidates: it drops only the clinic's two licensing
+    roles and five clinical titles from September sweeps (already stopped by the
+    title rules since then); both software licensing roles are kept.
+  - 12 new regression cases (986).
 - **1.17.5** (2026-12-15): Posted is a date for every provider.
   - 1.17.3 fixed ADP, Greenhouse and UltiPro, but iCIMS
     (`2026-12-14T15:26:24-05:00`), Rippling and Dayforce still wrote full

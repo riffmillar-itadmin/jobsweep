@@ -226,6 +226,9 @@
     1.17.5 (2026-12-15): Posted is a yyyy-MM-dd date for every provider. iCIMS,
     Rippling and Dayforce still wrote full timestamps, Lever wrote epoch
     milliseconds, and detail-page fill-ins skipped the 1.17.3 conversion.
+    1.17.6 (2026-12-15): Test-ProviderLicensing drops a licensing title about
+    licensing clinicians or care providers, not software ("Licensing Senior
+    Associate" at a clinic matched the bare 'licensing' include).
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -258,7 +261,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.17.5'
+$JobSweepVersion = '1.17.6'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1258,6 +1261,50 @@ function Test-BrandLicensing {
         'retail'            = '\bretail(ers?)?\b'
     }
     $inText = @($brandWords.Keys | Where-Object { $Text -match ('(?i)' + $brandWords[$_]) })
+    if ($inText.Count -ge 2) { return $inText }
+    return $hits
+}
+
+function Test-ProviderLicensing {
+    <# Returns the words that show a licensing title is about licensing clinicians
+       or care providers (state licences, provider networks, credentialing), not
+       software; empty when it is not, or cannot be told. Added 2026-12-15 (1.17.6)
+       after "Licensing Senior Associate" at a clinic matched the
+       bare 'licensing' title include.
+
+       Same shape as Test-BrandLicensing: only titles containing "licens" are
+       judged, and one naming software or IT never is. A clinical word in the
+       TITLE is enough. In the TEXT it takes two different provider-licensing
+       words and no software-licensing word. No text means no verdict. #>
+    param([string]$Title, [string]$Text)
+    $hits = @()
+    if ([string]::IsNullOrWhiteSpace($Title) -or $Title -notmatch '(?i)licens') { return $hits }
+    if ($Title -match '(?i)\bIT\b|software|\bSAM\b|\bITAM\b|asset|technolog|\bSaaS\b|cloud|subscription') { return $hits }
+
+    $inTitleWords = [ordered]@{
+        'provider'      = '\bproviders?\b'
+        'clinical'      = '\bclinic(al|ian)?s?\b'
+        'medical'       = '\bmedical\b'
+        'nursing'       = '\bnurs(e|es|ing)\b'
+        'credentialing' = '\bcredential'
+        'therapist'     = '\btherap(y|ist)'
+    }
+    $inTitle = @($inTitleWords.Keys | Where-Object { $Title -match ('(?i)' + $inTitleWords[$_]) })
+    if ($inTitle.Count -gt 0) { return $inTitle }
+
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $hits }
+    $software = '(?i)software\s+(asset|licens)|licen[sc]e\s+(compliance|management|optimi|entitlement)|\bSAM\b|\bITAM\b|Flexera|ServiceNow|\bSaaS\b|true-?ups?\b'
+    if ($Text -match $software) { return $hits }
+    $providerWords = [ordered]@{
+        'provider network'   = '\bprovider\s+(network|types?|enrollment|licens)'
+        'clinicians'         = '\bclinicians?\b'
+        'patients'           = '\bpatients?\b'
+        'state licensing'    = '\bstate\s+(licens\w*|boards?)\b|\blicensing\s+boards?\b|\bboards?\s+of\s+(nursing|medicine|dietetics|pharmacy)'
+        'credentialing'      = '\bcredentialing\b'
+        'care professionals' = '\b(dietitians?|nurses?|physicians?|therapists?|practitioners?)\b'
+        'payers'             = '\bpayers?\b'
+    }
+    $inText = @($providerWords.Keys | Where-Object { $Text -match ('(?i)' + $providerWords[$_]) })
     if ($inText.Count -ge 2) { return $inText }
     return $hits
 }
@@ -3548,6 +3595,14 @@ if (-not $SkipDetail) {
         if ($brand.Count -gt 0) {
             $p.Screen = 'out'
             $p.Reason = 'licensing for brands or products, not software: ' + ($brand -join ', ')
+            continue
+        }
+        # Provider-licensing gate, added 2026-12-15 (1.17.6): the bare 'licensing'
+        # include also matches licensing clinicians and care providers.
+        $care = @(Test-ProviderLicensing $p.Title $p.Content)
+        if ($care.Count -gt 0) {
+            $p.Screen = 'out'
+            $p.Reason = 'licensing for clinicians or care providers, not software: ' + ($care -join ', ')
             continue
         }
 
