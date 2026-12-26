@@ -141,6 +141,9 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-SuccessFactorsJobs','Add-SuccessFactorsDetail',
           'Invoke-Utf8Json','Get-OracleSite','ConvertFrom-OracleSitePage','ConvertTo-OraclePlace','ConvertFrom-OracleList',
           'ConvertFrom-OracleDetail','Get-OracleJobs','Add-OracleDetail',
+          'Get-EightfoldSite','ConvertFrom-EightfoldPage','Repair-EightfoldJson','ConvertTo-EightfoldPlace',
+          'ConvertFrom-EightfoldList','ConvertFrom-EightfoldDetail','ConvertFrom-EightfoldSitemap',
+          'Get-EightfoldSearch','Get-EightfoldJobs','Add-EightfoldDetail',
           'Get-IcimsForeignLocation','Add-IcimsDetail','ConvertTo-PostedDate')
 $parts = @()
 
@@ -2148,6 +2151,131 @@ Check 'Oracle failover: page down, number in the address' ('{0}|{1}' -f $orN.Cou
 Check 'Oracle failover: warned'        (@($script:testLog | Where-Object { $_ -like '[[]WARN]*using the number in its address, CX_1*' }).Count) 1
 Remove-Item Function:\Invoke-Html, Function:\Invoke-Utf8Json, Function:\Write-Log
 
+# ---- EIGHTFOLD, added 1.22.0 -------------------------------------------------
+# Replies follow the shape eight real career sites gave, with invented employers:
+# two list addresses of which a site refuses one, ten rows a request, place names in
+# each employer's own style, and two fields whose names differ only by case.
+Write-Host "`n-- Eightfold: list addresses, paging, places, twin fields, failover --"
+$efHtml = '<html><title>Careers at Example Coffee</title><code id="pcsx-data" style="display:none;">{&#34;domain&#34;: &#34;coffee.example.com&#34;, &#34;configs&#34;: {}}</code></html>'
+$efRow = { param($id, $title, $locs, $work) [pscustomobject]@{ id = $id; name = $title; locations = @($locs); standardizedLocations = @('Elsewhere, WM, US'); postedTs = 1798088400; workLocationOption = $work; atsJobId = '7' } }
+$efReply = { param($rows, $total) [pscustomobject]@{ status = 200; data = [pscustomobject]@{ positions = @($rows); count = $total } } }
+$efPage1 = & $efReply @((& $efRow 481000000001 'Systems &amp; Network Administrator' @('Harborview, Westmark, United States of America', 'Harborview, Westmark, USA, 99001') 'hybrid'),
+    (& $efRow 481000000002 'Endpoint Engineer' 'US-WM-Brookfield (1003)' 'remote_local'), (& $efRow $null 'No id' 'x' 'onsite')) 5
+$efPage2 = & $efReply @((& $efRow 481000000002 'Endpoint Engineer' 'x' 'onsite'), (& $efRow 481000000003 'Clerk' 'United States' 'onsite')) 5
+$efV2 = [pscustomobject]@{ domain = 'coffee.example.com'; count = 1; positions = @([pscustomobject]@{ id = 46000001; name = 'Network Engineer'; location = 'Harborview, WM, USA Office (HARBORVIEW)'
+    locations = @('Harborview, WM, USA Office (HARBORVIEW)', 'Home - United States National (HOMEUSN)'); t_update = 1798267050; t_create = 1798088400; work_location_option = 'onsite' }) }
+$efTwin = '{"data": {"jobDescription": "<p>Run <b>Intune</b>. Not a field: \"efcustomTextPayRange\": x</p>", "efcustomTextPayRange": ["20.25 to 22.99 USD"], "efcustomTextPayRateCanada": null, "efcustomTextPayrateCanada": ["CAD"], "efcustomIntDate": [1805860800], "efcustomTextWorkSite": ["Onsite"]}}'
+
+Check 'Eightfold address: page cut off' (Get-EightfoldSite @{ BaseUrl = ' https://ExampleCoffee.eightfold.ai/careers?domain=x ' }) 'https://examplecoffee.eightfold.ai'
+$efBad = foreach ($x in 'http://examplecoffee.eightfold.ai', 'https://examplecoffee', 'examplecoffee.eightfold.ai', '') { try { $null = Get-EightfoldSite @{ BaseUrl = $x }; 'accepted' } catch { 'refused' } }
+Check 'Eightfold bad addresses refused' ($efBad -join ',') 'refused,refused,refused,refused'
+Check 'Eightfold page: domain'         (ConvertFrom-EightfoldPage $efHtml) 'coffee.example.com'
+Check 'Eightfold page: none named'     (ConvertFrom-EightfoldPage '<html></html>') ''
+foreach ($c in @(
+    @('2 Main St #8, Harborview, Westmark, United States', '2 Main St #8, Harborview, Westmark'), @('Harborview US-WM, United States |  N/A', 'Harborview, WM'),
+    @('Harborview US-WM, United States | US-WM-Brookfield, US-WM-Harborview', 'Harborview, WM | Brookfield, WM'), @('US-WM-Harborview US-WM, United States | US-EM-Port Lake + remote', 'Harborview, WM | Port Lake + remote, EM'),
+    @('US-WM-Brookfield (1003)', 'Brookfield, WM'), @('GB-Northport [27] (2003)', 'GB-Northport'), @('Vale, WM, USA Office (Federal) (VALE,WM)', 'Vale, WM'),
+    @('Home - United States National (HOMEUSN)', 'Remote - United States National'), @('United States', 'United States'))) {
+    Check "Eightfold place: $($c[0])" (ConvertTo-EightfoldPlace $c[0]) $c[1]
+}
+$el = ConvertFrom-EightfoldList $efPage1
+Check 'Eightfold list: rows with an id' (($el.Jobs | ForEach-Object Title) -join ', ') 'Systems & Network Administrator, Endpoint Engineer'
+Check 'Eightfold list: total, and every row in the step' ('{0}|{1}' -f $el.Total, $el.Count) '5|3'
+Check 'Eightfold list: a place once'   $el.Jobs[0].Location 'Harborview, Westmark'
+Check 'Eightfold list: remote in front' $el.Jobs[1].Location 'Remote | Brookfield, WM'
+Check 'Eightfold list: posted date'    $el.Jobs[0].Posted '2026-12-24'
+$e2 = ConvertFrom-EightfoldList $efV2
+Check 'Eightfold list: the other address reads the same' ('{0}|{1}|{2}|{3}' -f $e2.Jobs[0].Id, $e2.Jobs[0].Location, $e2.Jobs[0].Posted, $e2.Total) '46000001|Harborview, WM | Remote - United States National|2026-12-24|1'
+Check 'Eightfold list: refusal is null' ($null -eq (ConvertFrom-EightfoldList ([pscustomobject]@{ message = 'Not authorized' }))) $true
+Check 'Eightfold list: none open'      (ConvertFrom-EightfoldList (& $efReply @() 0)).Jobs.Count 0
+
+$twinRefused = try { $null = $efTwin | ConvertFrom-Json; 'read' } catch { 'refused' }
+Check 'Eightfold twin fields: refused as sent' $twinRefused 'refused'
+$ed = ConvertFrom-EightfoldDetail (Repair-EightfoldJson $efTwin | ConvertFrom-Json)
+Check 'Eightfold detail: own fields, then text' ($ed.Content -like "Pay Range: 20.25 to 22.99 USD`n*CAD`nWork Site: Onsite`nRun Intune*Not a field: *efcustomTextPayRange*") $true
+Check 'Eightfold detail: pay written the usual way' $ed.Pay '$20.25 - $22.99 per hour'
+Check 'Eightfold detail: yearly pay'   (ConvertFrom-EightfoldDetail ([pscustomobject]@{ job_description = 'x'; efcustomTextPayRange = @('90,000 - 120,000 USD') })).Pay '$90,000 - $120,000'
+$efPay = { param($field, $value) (ConvertFrom-EightfoldDetail ([pscustomobject]@{ job_description = 'x'; $field = @($value) })).Pay }
+Check 'Eightfold detail: pay with no currency' ('{0}|{1}' -f (& $efPay 'efcustomTextPayRangenonretail' '97,100-161,800'), (& $efPay 'efcustomTextPayRange' '20.25 - 22.99')) '$97,100 - $161,800|$20.25 - $22.99 per hour'
+Check 'Eightfold detail: a grade or Canadian pay is not pay' ('{0}|{1}' -f (& $efPay 'efcustomTextPayGrade' '5-7'), (& $efPay 'efcustomTextPayRangeCanada' '97,100-161,800')) '|'
+Check 'Eightfold detail: remote from the own field' ('{0}|{1}' -f $ed.Remote, (ConvertFrom-EightfoldDetail ([pscustomobject]@{ job_description = 'x'; efcustomTextRemote = @('Remote') })).Remote) 'False|True'
+Check 'Eightfold detail: no text is null' ($null -eq (ConvertFrom-EightfoldDetail ([pscustomobject]@{ data = [pscustomobject]@{ name = 'x' } }))) $true
+$plainJson = '{"efcustomA": "1", "b": 2}'
+Check 'Eightfold twin fields: other replies untouched' (Repair-EightfoldJson $plainJson) $plainJson
+$efMap = '<urlset><url><loc>https://examplecoffee.eightfold.ai/careers?domain=coffee.example.com</loc></url><url><loc>https://examplecoffee.eightfold.ai/careers/job/481000000001-systems-administrator-caf%C3%A9--harborview-westmark-united-states?domain=coffee.example.com</loc></url></urlset>'
+$em = @(ConvertFrom-EightfoldSitemap $efMap)
+Check 'Eightfold site map: postings only' ('{0}|{1}|{2}' -f $em.Count, $em[0].Id, ($em[0].Title -ceq ('systems administrator caf' + [char]0xE9 + ' harborview westmark united states'))) '1|481000000001|True'
+
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:efCalls = @(); $script:efMode = 'ok'
+function Invoke-Html { param([string]$Uri)
+    $script:efCalls += $Uri
+    if ($Uri -like '*/sitemap.xml*') { if ($script:efMode -eq 'alldead') { throw 'HTTP 503 from the fake site map' } else { return $efMap } }
+    if ($script:efMode -eq 'nopage') { throw 'HTTP 503 from the fake site' }
+    return $efHtml
+}
+function Invoke-Utf8Json { param([string]$Uri)
+    $script:efCalls += $Uri
+    if ($Uri -like '*position_details*') { if ($Uri -like '*=481000000001&*') { return (Repair-EightfoldJson $efTwin | ConvertFrom-Json) } else { throw 'HTTP 404 from the fake detail' } }
+    if ($script:efMode -in 'dead', 'alldead') { throw 'HTTP 500 from the fake list' }
+    $v2 = $Uri -like '*/api/apply/v2/jobs[?]*'
+    if ($script:efMode -eq 'v2') { if ($v2) { return $efV2 } else { throw 'HTTP 403 from the fake list' } }
+    if ($v2) { throw 'HTTP 403 from the fake list' }
+    if ($script:efMode -eq 'place' -and $Uri -like '*Eastmark*') { throw 'HTTP 502 from the fake list' }
+    if ($script:efMode -eq 'stuck') { return $efPage1 }
+    if ($Uri -like '*&start=0') { return $efPage1 }
+    if ($script:efMode -eq 'short') { throw 'HTTP 502 from the fake list' }
+    return $efPage2
+}
+$script:Throttle = 0
+Set-Variable -Name EightfoldMax -Value 3000   # read by the reader through dynamic scope
+$efWarn = { param($like) @($script:testLog | Where-Object { $_ -like "[[]WARN]*$like*" }).Count }
+$efSrc = @{ Company = 'Example Coffee'; BaseUrl = 'https://examplecoffee.eightfold.ai' }
+$ef = @(Get-EightfoldJobs $efSrc)
+Check 'Eightfold: both pages, once each' (($ef | ForEach-Object ReqId) -join ',') 'coffee.example.com/481000000001,coffee.example.com/481000000002,coffee.example.com/481000000003'
+Check 'Eightfold: next page by the rows served' (($script:efCalls | Where-Object { $_ -match 'start=(\d+)' } | ForEach-Object { [regex]::Match($_, 'start=(\d+)').Groups[1].Value }) -join ',') '0,3'
+Check 'Eightfold: link on the site'    $ef[0].Url 'https://examplecoffee.eightfold.ai/careers/job/481000000001'
+Check 'Eightfold: no warnings'         (& $efWarn '') 0
+Check 'Eightfold: applied list matches the id column' (Test-AppliedPosting $ef[0] (Read-AppliedList 'Eightfold|coffee.example.com/481000000001')) $true
+Add-EightfoldDetail $ef[0]
+Check 'Eightfold detail: pay and text filled' ('{0}|{1}' -f $ef[0].Pay, ($ef[0].Content -like '*Run Intune*')) '$20.25 - $22.99 per hour|True'
+Add-EightfoldDetail $ef[2]
+Check 'Eightfold detail: failure is a warning, row kept' ('{0}|{1}' -f (& $efWarn 'detail fetch failed for Example Coffee / Clerk'), $ef[2].Location) '1|United States'
+$script:efMode = 'v2'; $script:testLog = @(); $script:efCalls = @()
+$efN = @(Get-EightfoldJobs @{ Company = 'Example Coffee'; BaseUrl = 'https://examplecoffee.eightfold.ai'; Queries = @('network', 'systems'); Locations = @('Harborview, WM') })
+Check 'Eightfold: refused address asked once, then the other' ('{0}|{1}|{2}' -f $efN.Count, @($script:efCalls | Where-Object { $_ -like '*/pcsx/*' }).Count, @($script:efCalls | Where-Object { $_ -like '*/v2/*' }).Count) '1|1|2'
+Check 'Eightfold: words and place sent' (@($script:efCalls | Where-Object { $_ -like '*domain=coffee.example.com*&query=systems&location=Harborview%2C%20WM&*' }).Count) 1
+Check 'Eightfold: detail on the address that answered' $efN[0].DetailPath 'https://examplecoffee.eightfold.ai/api/apply/v2/jobs/46000001?domain=coffee.example.com'
+Check 'Eightfold: a refused address is not a warning' (& $efWarn '') 0
+$script:efMode = 'place'; $script:testLog = @()
+$efP = @(Get-EightfoldJobs @{ Company = 'Example Coffee'; BaseUrl = 'https://examplecoffee.eightfold.ai'; Locations = @('Harborview, Westmark', 'Port Lake, Eastmark') })
+Check 'Eightfold: one place fails, the gap is named' ('{0}|{1}' -f $efP.Count, (& $efWarn 'NOT COLLECTED this run: Port Lake, Eastmark')) '3|1'
+$script:efMode = 'short'; $script:testLog = @()
+Check 'Eightfold: later page fails, rows kept and warned' ('{0}|{1}' -f @(Get-EightfoldJobs $efSrc).Count, (& $efWarn 'stopped at 2 of 5')) '2|1'
+$script:efMode = 'stuck'; $script:testLog = @()
+Check 'Eightfold: a list that does not move on ends' ('{0}|{1}' -f @(Get-EightfoldJobs $efSrc).Count, (& $efWarn 'did not move on from row 3')) '2|1'
+$script:efMode = 'ok'; $script:testLog = @(); Set-Variable -Name EightfoldMax -Value 3
+Check 'Eightfold: over the limit is a warning' ('{0}|{1}' -f @(Get-EightfoldJobs $efSrc).Count, (& $efWarn 'only the newest 2 read -- add Locations')) '2|1'
+Set-Variable -Name EightfoldMax -Value 3000
+$script:efMode = 'nopage'; $script:testLog = @()
+$efNo = try { $null = Get-EightfoldJobs $efSrc; 'read' } catch { 'refused' }
+Check 'Eightfold: page down with no Domain fails loudly' $efNo 'refused'
+Check 'Eightfold failover: page down, Domain in the source' ('{0}|{1}' -f @(Get-EightfoldJobs @{ Company = 'Example Coffee'; BaseUrl = 'https://examplecoffee.eightfold.ai'; Domain = 'coffee.example.com' }).Count, (& $efWarn 'using the Domain in the source')) '3|1'
+$script:efMode = 'dead'; $script:testLog = @()
+$efM = @(Get-EightfoldJobs $efSrc)
+Check 'Eightfold failover: list down, site map read' ('{0}|{1}|{2}' -f $efM.Count, $efM[0].ReqId, (& $efWarn "using the site map's 1 addresses")) '1|coffee.example.com/481000000001|1'
+Check 'Eightfold failover: no detail call for those rows' ($efM[0].PSObject.Properties.Name -contains 'DetailPath') $false
+$script:efMode = 'alldead'; $script:testLog = @()
+$efD = try { $null = Get-EightfoldJobs $efSrc; 'read' } catch { $_.Exception.Message }
+Check 'Eightfold: everything down fails with both reasons' ($efD -like '*list failed: all postings (pcsx: HTTP 500*v2: HTTP 500*') $true
+Remove-Item Function:\Invoke-Html, Function:\Invoke-Utf8Json, Function:\Write-Log
+
 # ---- POSTED DATES, added 1.17.3 ----------------------------------------------
 # PowerShell 7 turns ISO timestamps into DateTime while parsing JSON, and a
 # DateTime in a string prints in US format with a time. ADP, Greenhouse and
@@ -2363,7 +2491,7 @@ $needs = @{
     Greenhouse = @('Token'); Lever = @('Token'); Workday = @('WdHost', 'Tenant', 'Site'); iCIMS = @('BaseUrl')
     UltiPro = @('Tenant', 'BoardId'); ADP = @('Cid', 'CcId'); Dayforce = @('Namespace'); Microsoft = @('Queries')
     Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board'); Ashby = @('Board')
-    Jobvite = @('Board'); SuccessFactors = @('BaseUrl'); Oracle = @('BaseUrl')
+    Jobvite = @('Board'); SuccessFactors = @('BaseUrl'); Oracle = @('BaseUrl'); Eightfold = @('BaseUrl')
 }
 $badSrc = @()
 foreach ($s in @($Config.Sources)) {
@@ -2393,6 +2521,9 @@ foreach ($s in @($Config.Sources)) {
     }
     if ([string]$s.Provider -eq 'Oracle') {
         try { $null = Get-OracleSite $s } catch { $badSrc += "$($s.Company) (Oracle): $($_.Exception.Message)" }
+    }
+    if ([string]$s.Provider -eq 'Eightfold') {
+        try { $null = Get-EightfoldSite $s } catch { $badSrc += "$($s.Company) (Eightfold): $($_.Exception.Message)" }
     }
 }
 Check 'every source has its keys'  ($badSrc -join '; ')  ''
@@ -2464,6 +2595,12 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'Oracle posting'             (& $u 'https://ABCD.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/9355/?utm=x') "@{ Provider='Oracle'; BaseUrl='https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1' }"
     Check 'Oracle site on an own domain' (& $u 'https://careers.hospital.example.com/en/sites/jobsearch/jobs?keyword=x') "@{ Provider='Oracle'; BaseUrl='https://careers.hospital.example.com/en/sites/jobsearch' }"
     Check 'other /en/sites/ page is not Oracle' (& $u 'https://www.example.com/en/sites/harborview') 'none'
+    Check 'Eightfold board'            (& $u 'https://ExampleCoffee.eightfold.ai/careers?query=x&domain=coffee.example.com') "@{ Provider='Eightfold'; BaseUrl='https://examplecoffee.eightfold.ai' }"
+    Check 'Eightfold posting on an own address' (& $u 'https://apply.coffee.example.com/careers/job/481000000001-clerk-harborview?hl=en') "@{ Provider='Eightfold'; BaseUrl='https://apply.coffee.example.com' }"
+    Check 'Eightfold search on an own address' (& $u 'https://apply.coffee.example.com/careers?start=0&domain=coffee.example.com') "@{ Provider='Eightfold'; BaseUrl='https://apply.coffee.example.com' }"
+    Check 'Eightfold company site is not a board' (& $u 'https://www.eightfold.ai/careers/') 'none'
+    Check 'plain careers page is not Eightfold' (& $u 'https://www.example.com/careers?team=it') 'none'
+    Check 'Microsoft keeps its own provider' (& $u 'https://apply.careers.microsoft.com/careers/job/1970393556000001') 'none'
     Check 'plain search page is not SuccessFactors' (& $u 'https://www.example.com/search/?q=jobs') 'none'
     Check 'SuccessFactors posting under a brand' (& $u 'https://jobs.energy.example.com/ExampleGas/job/Harborview-Analyst-WM/1400000101/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
     Check 'SuccessFactors posting, newer number' (& $u 'https://jobs.energy.example.com/job/Systems-Administrator/174697-en_GB/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
@@ -2491,6 +2628,7 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'key: Ashby board'           (Get-SourceKey @{ Provider='Ashby'; Board='ExampleOutfitters' }) 'ashby|exampleoutfitters'
     Check 'key: Jobvite board'         (Get-SourceKey @{ Provider='Jobvite'; Board='ExampleLaw' }) 'jobvite|examplelaw'
     Check 'key: Oracle site'           (Get-SourceKey @{ Provider='Oracle'; BaseUrl='https://careers.hospital.example.com/en/sites/JobSearch/' }) 'oracle|https://careers.hospital.example.com/en/sites/jobsearch'
+    Check 'key: Eightfold site'        (Get-SourceKey @{ Provider='Eightfold'; BaseUrl='https://ExampleCoffee.eightfold.ai/' }) 'eightfold|https://examplecoffee.eightfold.ai'
     Check 'key: SuccessFactors site'   (Get-SourceKey @{ Provider='SuccessFactors'; BaseUrl='https://Jobs.energy.example.com/' }) 'successfactors|https://jobs.energy.example.com'
     Check 'key: ADP MyJobs site'       (Get-SourceKey @{ Provider='ADP'; MyJobs='ExampleCareers' }) 'adp|myjobs|examplecareers'
     Check 'key: ADP WorkforceNow cid'  (Get-SourceKey @{ Provider='ADP'; Cid='00000000-0000-0000-0000-00000000000A'; CcId='19000101_000001' }) 'adp|00000000-0000-0000-0000-00000000000a'
@@ -2731,6 +2869,10 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     Check 'ATS: Oracle site on an own domain' ('{0} {1} {2}' -f $b.Kind, $b.Ats, $b.Src.BaseUrl) 'supported Oracle https://careers.hospital.example.com/en/sites/jobsearch'
     $b = Find-AtsReference '<a href="https://abcd.fa.us2.oraclecloud.com/hcmUI/faces/FndOverview">Staff</a>' 'https://x.example.org/careers'
     Check 'ATS: Oracle staff link'      ('{0} {1}' -f $b.Kind, ($b.Ats -like 'Oracle*')) 'unsupported True'
+    $b = Find-AtsReference $efHtml 'https://apply.coffee.example.com/careers'
+    Check 'ATS: Eightfold site on an own address' ('{0} {1} {2}' -f $b.Kind, $b.Ats, $b.Src.BaseUrl) 'supported Eightfold https://apply.coffee.example.com'
+    $b = Find-AtsReference '<a href="https://www.eightfold.ai/privacy">Privacy</a>' 'https://x.example.org/careers'
+    Check 'ATS: Eightfold link that is no board' ('{0} {1}' -f $b.Kind, ($b.Ats -like 'Eightfold*')) 'unsupported True'
     Check 'ATS: Jobvite link with no board' ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Jobvite (no board name in the link)'
     $a = Find-AtsReference '<a href="https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=EXAMPLE">Apply</a>' 'https://x.example.org/careers'
     Check 'ATS: unsupported named'      ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Paycom'
@@ -2799,6 +2941,7 @@ if (Test-Path -LiteralPath $scoutPath) {
             '*/search/*'   { if ($e2e.Feed) { '<html></html>' } else { $sfList1 } }
             '*/sitemap.xml' { $sfFeed }
             '*/en/sites/*' { $orHtml }
+            'https://apply.coffee.example.com/careers' { $efHtml }
             '*/careers'    { '<link rel="stylesheet" href="//rmkcdn.successfactors.com/0a1b2c3d/x.css" /><p>Careers at Example Energy</p>' }
             default        { throw "HTTP 404 from the fake site $Uri" }
         }
@@ -2810,6 +2953,8 @@ if (Test-Path -LiteralPath $scoutPath) {
         param($Uri, $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds)
         $null = $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds
         $e2e.Calls += [string]$Uri
+        if ([string]$Uri -like 'https://apply.coffee.example.com/api/pcsx/*') { throw 'HTTP 403 from the fake API' }
+        if ([string]$Uri -like 'https://apply.coffee.example.com/api/apply/v2/jobs[?]domain=coffee.example.com&*') { return $efV2 }
         if ([string]$Uri -notlike 'https://abcd.fa.us2.oraclecloud.com/*siteNumber=CX_3002,*') { throw "HTTP 404 from the fake API $Uri" }
         return $orList1
     }
@@ -2840,6 +2985,12 @@ if (Test-Path -LiteralPath $scoutPath) {
         $e2e.Robots = ''
         $e = & $e2eRun @{ Url = 'https://careers.hospital.example.com/en/sites/jobsearch/jobs' }
         Check 'scout run: Oracle site, number from its page' ('{0}|{1}|{2}' -f $e.Status, $e.Postings, $e.Entry) "new|5|@{ Provider='Oracle'; Company='careers.hospital.example.com'; BaseUrl='https://careers.hospital.example.com/en/sites/jobsearch' }"
+        $e = & $e2eRun @{ Url = 'https://apply.coffee.example.com/careers/job/481000000001' }
+        Check 'scout run: Eightfold site, second list address' ('{0}|{1}|{2}' -f $e.Status, $e.Postings, $e.Entry) "new|1|@{ Provider='Eightfold'; Company='apply.coffee.example.com'; BaseUrl='https://apply.coffee.example.com' }"
+        $e2e.Robots = "User-agent: *`nDisallow: /`nAllow: /careers"; $e2e.Calls = @()
+        $e = & $e2eRun @{ Url = 'https://apply.coffee.example.com/careers/job/481000000001' }
+        Check 'scout run: Eightfold list blocked by robots, not asked' ('{0}|{1}|{2}' -f $e.Status, $e.Note, @($e2e.Calls | Where-Object { $_ -like '*/api/*' }).Count) 'no answer|the postings list is blocked by robots|0'
+        $e2e.Robots = ''
         $csv = Join-Path $e2eDir 'employers.csv'
         "company,website,careers_url,city`nExample Energy,,https://jobs.energy.example.com/careers,Harborview" | Set-Content -LiteralPath $csv
         $e = & $e2eRun @{ EmployerCsv = $csv }
