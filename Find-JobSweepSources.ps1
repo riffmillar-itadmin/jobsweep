@@ -11,7 +11,7 @@
       1. works out the provider and its keys from a careers URL
          (Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP WorkforceNow and MyJobs, Dayforce,
          Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby, Jobvite,
-         SuccessFactors, Oracle)
+         SuccessFactors, Oracle, Eightfold)
       2. or, given only a company name, guesses the slug and probes the providers
          that can be probed by name (Greenhouse, Lever, Dayforce, Rippling)
       3. checks that the board answers, counts its postings, and counts the titles
@@ -241,6 +241,13 @@ function ConvertFrom-CareersUrl {
     if (-not $m.Success) { $m = [regex]::Match($u, '(?i)^https?://([a-z0-9.-]+\.[a-z]{2,})(/[a-z]{2,3}(?:-[a-z0-9]{2,4})?/sites/[\w-]+)/(?:jobs|requisitions|job/\w+)(?:[/?#]|$)') }
     if ($m.Success) { return @{ Provider = 'Oracle'; BaseUrl = ('https://' + $m.Groups[1].Value.ToLower() + $m.Groups[2].Value) } }
 
+    # Eightfold (1.22.0): <co>.eightfold.ai/careers, or the employer's own address
+    # with the platform's posting path or its domain= setting. Microsoft's site is an
+    # Eightfold one, but it has a provider of its own.
+    $m = [regex]::Match($u, '(?i)^https?://((?!(?:www|app|static)\.)[a-z0-9-]+\.eightfold\.ai)(?::443)?/careers(?:[/?#]|$)')
+    if (-not $m.Success) { $m = [regex]::Match($u, '(?i)^https?://((?![a-z0-9.-]*\bmicrosoft\.com)[a-z0-9.-]+\.[a-z]{2,})/careers(?:/job/\d{8,}(?:[-/?#]|$)|/?\?(?:[^#]*&)?domain=[\w-]+\.)') }
+    if ($m.Success) { return @{ Provider = 'Eightfold'; BaseUrl = ('https://' + $m.Groups[1].Value.ToLower()) } }
+
     # SuccessFactors (1.20.0): the career site is on the employer's own address, so
     # only its path tells: a posting at /job/<slug>/<long id>/, with a brand in front
     # or a newer <id>-<locale> on some sites, or a search page with the platform's
@@ -293,6 +300,7 @@ function Get-SourceKey {
         'Jobvite'    { return 'jobvite|' + (& $g 'Board') }
         'SuccessFactors' { return 'successfactors|' + (& $g 'BaseUrl') }
         'Oracle'     { return 'oracle|' + (& $g 'BaseUrl') }
+        'Eightfold'  { return 'eightfold|' + (& $g 'BaseUrl') }
         default      { return ([string]$Src.Provider).ToLower() + '|' + (& $g 'Company') }
     }
 }
@@ -353,7 +361,7 @@ function Get-UnsupportedAtsHost {
         'Teamtailor'       = 'teamtailor\.com'
         'Avature'          = 'avature\.net'
         'Phenom'           = 'phenompeople\.com'
-        'Eightfold'        = 'eightfold\.ai'
+        'Eightfold (career site address not in the link)' = 'eightfold\.ai'
         'CareerPlug'       = 'careerplug\.com'
         'ApplicantStack'   = 'applicantstack\.com'
         'HealthcareSource' = 'healthcaresource\.com'
@@ -424,6 +432,10 @@ function Find-AtsReference {
     # An Oracle site on the employer's own domain names its number in its page (1.21.0).
     if ([string]$Html -match '(?i)\bdata-sitenumber="[\w-]+"' -and $PageUrl -match '^(?i)https?://([a-z0-9.-]+\.[a-z]{2,})(/[a-z]{2,3}(?:-[a-z0-9]{2,4})?/sites/[\w-]+)(?:[/?#]|$)') {
         return @{ Kind = 'supported'; Ats = 'Oracle'; Src = @{ Provider = 'Oracle'; BaseUrl = ('https://' + $Matches[1].ToLower() + $Matches[2]) }; Url = $PageUrl }
+    }
+    # An Eightfold site on the employer's own address carries its settings in the page (1.22.0).
+    if ([string]$Html -match '(?i)<code\s+id="(pcsx-data|smartApplyData)"' -and $PageUrl -match '^(?i)https?://((?![a-z0-9.-]*\bmicrosoft\.com)[a-z0-9.-]+\.[a-z]{2,})(?:[/?#]|$)') {
+        return @{ Kind = 'supported'; Ats = 'Eightfold'; Src = @{ Provider = 'Eightfold'; BaseUrl = ('https://' + $Matches[1].ToLower()) }; Url = $PageUrl }
     }
     $un = Get-UnsupportedAtsHost
     foreach ($k in $un.Keys) {
@@ -669,6 +681,34 @@ function Invoke-SourceProbe {
                         $titles = @($item.requisitionList | Where-Object { $_ } | ForEach-Object { [Net.WebUtility]::HtmlDecode([string]$_.Title).Trim() })
                         $r.Answered = $true; $r.Postings = [int]$item.TotalJobsCount; $r.Titles = $titles
                         if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first 100 only' }
+                    }
+                }
+            }
+            'Eightfold' {
+                # The page names the employer's domain, which the list asks for. It may be
+                # the employer's own host, so robots.txt is checked for the list as well.
+                $c = Invoke-PageRequest "$($Src.BaseUrl)/careers"
+                $m = [regex]::Match([Net.WebUtility]::HtmlDecode($c.Html), '"domain"\s*:\s*"([\w-]+(?:\.[\w-]+)+)"')
+                if (-not $c.Ok) { $r.Note = "no answer: $($c.Note)" }
+                elseif (-not $m.Success) { $r.Note = 'the page names no employer domain (not an Eightfold career site)' }
+                else {
+                    $d = $null; $why = ''
+                    foreach ($path in '/api/pcsx/search', '/api/apply/v2/jobs') {
+                        $ask = "$path`?domain=$($m.Groups[1].Value)&start=0&sort_by=timestamp"
+                        if (-not (Test-RobotsAllowed $script:RobotsCache[[string]$Src.BaseUrl] $ask)) { $why = 'the postings list is blocked by robots'; continue }
+                        try {
+                            $j = Invoke-ScoutRequest "$($Src.BaseUrl)$ask"
+                            $d = if ($j.PSObject.Properties.Name -contains 'data') { $j.data } else { $j }
+                            if ($null -ne $d -and $d.PSObject.Properties.Name -contains 'positions') { break }
+                            $d = $null; $why = 'the postings list did not answer'
+                        } catch { $d = $null; $why = 'the postings list did not answer'; Write-Verbose "$path refused: $($_.Exception.Message)" }
+                    }
+                    if ($null -eq $d) { $r.Note = $why }
+                    else {
+                        $titles = @($d.positions | Where-Object { $_ } | ForEach-Object { ([string]$_.name).Trim() })
+                        $r.Answered = $true; $r.Postings = [int]$d.count; $r.Titles = $titles
+                        if ($r.Postings -gt 3000) { $r.Note = "titles from the first $($titles.Count) only; add Locations to the entry, because at most 3000 postings are read" }
+                        elseif ($r.Postings -gt $titles.Count) { $r.Note = "titles from the first $($titles.Count) only" }
                     }
                 }
             }

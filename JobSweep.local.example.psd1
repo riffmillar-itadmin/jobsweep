@@ -205,6 +205,7 @@ Discovery = @{
 #   Jobvite     jobs.jobvite.com/<Board>/jobs           -- Board is in the URL
 #   SuccessFactors BaseUrl is the employer's own career site, https://jobs.<employer>.com
 #   Oracle      BaseUrl is the career site's address up to and including /sites/<name>
+#   Eightfold   BaseUrl is https://<co>.eightfold.ai or the employer's own address for the site
 #
 # Start with five or six employers you would actually work for, confirm the
 # sweep returns their postings, then grow the list.
@@ -278,6 +279,13 @@ Sources = @(
     # https://careers.<employer>.com/en/sites/<name>. One employer can have several
     # sites (students, experienced staff): use the one you would apply through.
     @{ Provider='Oracle'; Company='Example Hospital'; BaseUrl='https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1' }
+
+    # ---- Eightfold: https://<co>.eightfold.ai, or the employer's own address
+    # The site serves ten postings a request, so name your area in Locations: the
+    # site's own search then also returns postings it counts as remote. Leave it out
+    # to read the whole list, up to 3000. Queries (words to search for) narrows it
+    # further, and is optional. Domain is needed only if the site's page can't be read.
+    @{ Provider='Eightfold'; Company='Example Coffee'; BaseUrl='https://examplecoffee.eightfold.ai'; Locations=@('Harborview, WM, United States') }
 )
 
 }

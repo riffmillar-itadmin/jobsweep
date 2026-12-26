@@ -37,7 +37,7 @@
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
     UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters,
-    Ashby, Jobvite, SuccessFactors or Oracle. Omit for all.
+    Ashby, Jobvite, SuccessFactors, Oracle or Eightfold. Omit for all.
 
 .PARAMETER DryRun
     Fetch, screen and report, but do NOT update the seen-state file. Safe to re-run.
@@ -243,6 +243,10 @@
     1.21.0 (2026-12-25): Oracle provider for an Oracle Cloud HCM career site
     (BaseUrl, up to /sites/<name>), read from its REST API with the site number and
     host its page names; the scout and finder recognise it.
+    1.22.0 (2026-12-25): Eightfold provider for an Eightfold career site (BaseUrl),
+    read from whichever of its two list addresses the site answers on, narrowed by
+    Locations and Queries, with the site map as failover; the scout and finder
+    recognise it.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -253,7 +257,7 @@ param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
     # profile, else the folder this script lives in.
     [string] $OutputRoot,
-    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors','Oracle')]
+    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors','Oracle','Eightfold')]
     [string] $Source,
     [switch] $DryRun,
     [switch] $SkipDetail,
@@ -275,7 +279,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.21.0'
+$JobSweepVersion = '1.22.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -288,6 +292,7 @@ $script:LogFile     = $null
 $script:ExitCode    = 0
 $script:Throttle    = $PolitenessMs   # per-provider override, set in the source loop
 $script:DayforceSessions = @{}         # namespace -> session and CSRF header, see Get-DayforceSession
+$EightfoldMax = 3000    # Eightfold: stop after this many postings per search, 300 requests
 $script:MicrosoftRetry   = @()          # queries that ran out of retries, see Invoke-MicrosoftRetryPass
 $script:RetryLater       = $false       # true while a give-up will be retried later in the run, see Get-GiveUpLevel
 $script:WebTimeout       = $null        # set once Get-WebTimeoutParameter is defined, see HELPERS
@@ -747,7 +752,7 @@ function Invoke-Utf8Json {
     $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action {
         Invoke-WebRequest -Uri $Uri -UserAgent $UserAgent -UseBasicParsing @t
     }
-    return ([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json)
+    return (Repair-EightfoldJson ([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())) | ConvertFrom-Json)
 }
 
 function Invoke-Html {
@@ -4106,6 +4111,263 @@ function Add-OracleDetail {
     Start-Sleep -Milliseconds $script:Throttle
 }
 
+# ---- Eightfold ----------------------------------------------------------------
+# An Eightfold career site, added 1.22.0. BaseUrl is https://<co>.eightfold.ai or
+# the employer's own address for the same site, such as https://jobs.<employer>.com.
+#
+# Eightfold has two list addresses, and a site answers on one of them and refuses
+# the other: /api/pcsx/search (seven of the eight sites looked at) and
+# /api/apply/v2/jobs. Both need the employer's domain, which the site's page names.
+# Both serve ten rows however many are asked for, and a big employer can have
+# 20,000 postings open, so Locations and Queries in the source narrow the list on
+# the site's side, the way the Microsoft source does.
+
+function Get-EightfoldSite {
+    <# A source's BaseUrl as https://<host>, any page after it cut off. Throws on
+       anything else, so a bad entry fails loudly. Pure. #>
+    param($Src)
+    $b = ''
+    if ($Src.ContainsKey('BaseUrl') -and $Src.BaseUrl) { $b = ([string]$Src.BaseUrl).Trim() }
+    $m = [regex]::Match($b, '^(?i)https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(?:/careers)?(?:[/?#]|$)')
+    if (-not $m.Success) { throw "Eightfold BaseUrl '$b' is not a career site address" }
+    return "https://$($m.Groups[1].Value.ToLower())"
+}
+
+function ConvertFrom-EightfoldPage {
+    <# The employer's domain, which both list addresses ask for, from the career
+       site's page, or '' when the page names none. Pure. #>
+    param([string]$Html)
+    $m = [regex]::Match([System.Net.WebUtility]::HtmlDecode([string]$Html), '"domain"\s*:\s*"([\w-]+(?:\.[\w-]+)+)"')
+    if ($m.Success) { return $m.Groups[1].Value.ToLower() }
+    return ''
+}
+
+function Repair-EightfoldJson {
+    <# A posting can carry two of the employer's fields whose names differ only by
+       case, and ConvertFrom-Json refuses the whole reply over it on both editions.
+       The second one gets a number on the end. Pure. #>
+    param([string]$Text)
+    $names = @{}
+    $sb = [System.Text.StringBuilder]::new(); $at = 0
+    foreach ($m in [regex]::Matches($Text, '(?<!\\)"(efcustom\w*)"(?=\s*:)')) {
+        $k = $m.Groups[1].Value
+        if (-not $names.ContainsKey($k)) { $names[$k] = 1; continue }
+        $names[$k]++
+        $null = $sb.Append($Text.Substring($at, $m.Index - $at)).Append('"' + $k + '_' + $names[$k] + '"')
+        $at = $m.Index + $m.Length
+    }
+    return $sb.Append($Text.Substring($at)).ToString()
+}
+
+function ConvertTo-EightfoldPlace {
+    <# One place as "City, State". Employers send their own site names: a trailing
+       office code, a country or a postcode is dropped, and "Harborview US-WM,
+       United States" and "US-WM-Harborview (1003)" are turned round. A second list
+       after a bar holds more places, or N/A. Pure. #>
+    param([string]$Text)
+    $out = @()
+    foreach ($part in ($Text -split '\s*\|\s*')) {
+        $bits = @($part)
+        if ($part -match '^\s*US-[A-Z]{2}-') { $bits = @($part -split ',\s*(?=US-[A-Z]{2}-)') }
+        foreach ($b in $bits) {
+            $t = ($b -replace '\s+', ' ').Trim()
+            while ($t -cmatch '\s*[(\[][A-Z0-9 ,.-]+[)\]]$') { $t = $t.Substring(0, $t.Length - $Matches[0].Length) }
+            $t = $t -replace '(?i)\s+Office( \([^)]*\))?$', '' -replace '^(?i)Home\s*-\s*', 'Remote - '
+            if ($t -match '^(?i)(n/a)?$') { continue }
+            $t = $t -replace '(?i)(?<=.),\s*(USA|United States( of America)?)(,\s*\d{5}(-\d{4})?)?$', ''
+            # "US-WM-Harborview US-WM" names the state twice, so it goes first.
+            $t = $t -creplace '^US-([A-Z]{2})-(.+) US-\1$', '$2, $1' -creplace '^US-([A-Z]{2})-(.+)$', '$2, $1' -creplace '^(.+?) US-([A-Z]{2})$', '$1, $2'
+            if ($out -notcontains $t) { $out += $t }
+        }
+    }
+    return ($out -join ' | ')
+}
+
+function ConvertFrom-EightfoldList {
+    <# One list reply, from either address, reduced to @{ Jobs; Total; Count }: Jobs
+       is @{ Id; Title; Location; Posted }, Count is the rows served, the step to the
+       next page. Returns $null when the reply is not a list. Pure. #>
+    param($Reply)
+    $d = Get-JsonValue $Reply 'data'
+    if ($null -eq $d) { $d = $Reply }
+    if ($null -eq $d -or $d.PSObject.Properties.Name -notcontains 'positions' -or $d.PSObject.Properties.Name -notcontains 'count') { return $null }
+    $rows = @($d.positions | Where-Object { $null -ne $_ })
+    $jobs = foreach ($r in $rows) {
+        $id = [string](Get-JsonValue $r 'id'); $title = Convert-HtmlToText ([string](Get-JsonValue $r 'name'))
+        if (-not $id -or -not $title) { continue }
+        $locs = @()
+        foreach ($p in @(@(Get-JsonValue $r 'locations') + @(Get-JsonValue $r 'location') | Where-Object { $_ })) {
+            $one = ConvertTo-EightfoldPlace ([string]$p)
+            if ($one -and $locs -notcontains $one) { $locs += $one }
+        }
+        $work = "$(Get-JsonValue $r 'workLocationOption')$(Get-JsonValue $r 'work_location_option')"
+        if ($work -like 'remote*' -and ($locs -join ' ') -notmatch '(?i)\bremote\b') { $locs = @('Remote') + $locs }
+        $stamp = Get-JsonValue $r 'postedTs'
+        if (-not $stamp) { $stamp = Get-JsonValue $r 't_create' }
+        $posted = if ($stamp) { [datetimeoffset]::FromUnixTimeSeconds([int64]$stamp).ToString('yyyy-MM-dd') } else { '' }
+        @{ Id = $id; Title = $title; Location = ($locs -join ' | '); Posted = $posted }
+    }
+    return @{ Jobs = @($jobs); Total = [int]$d.count; Count = $rows.Count }
+}
+
+function ConvertFrom-EightfoldDetail {
+    <# One posting's detail reply reduced to @{ Content; Pay; Remote }, or $null when
+       it has no text. The employer's own fields go first, because the pay range or a
+       remote answer can sit only there. Pure. #>
+    param($Reply)
+    $d = Get-JsonValue $Reply 'data'
+    if ($null -eq $d) { $d = $Reply }
+    if ($null -eq $d) { return $null }
+    $text = Convert-HtmlToText ([string](Get-JsonValue $d 'jobDescription'))
+    if (-not $text) { $text = Convert-HtmlToText ([string](Get-JsonValue $d 'job_description')) }
+    if (-not $text) { return $null }
+    $lines = @(); $pay = ''; $remote = $false
+    foreach ($f in @($d.PSObject.Properties | Where-Object { $_.Name -match '^efcustomText' })) {
+        $value = Convert-HtmlToText ((@($f.Value) | Where-Object { $_ }) -join ', ')
+        if (-not $value) { continue }
+        $label = (($f.Name -replace '^efcustomText', '' -replace '_\d+$', '') -creplace '(?<=[a-z])(?=[A-Z])', ' ')
+        $lines += "${label}: $value"
+        # A field for Canada gives Canadian dollars, so it is shown but not used as pay.
+        if (-not $pay -and $label -match '(?i)pay|salary|compensation|wage' -and $label -notmatch '(?i)canad') {
+            # "20.25 to 22.99 USD" and "97,100-161,800" have no dollar sign, so they are
+            # written the usual way. Bare numbers need cents or thousands: "5-7" is a grade.
+            $m = [regex]::Match($value, '^\$?\s*([\d,]+(?:\.\d+)?)\s*(?:to|-)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*(USD\b|$)')
+            if ($m.Success -and ($m.Groups[3].Value -or ($m.Groups[1].Value -match '\.\d\d$|,\d{3}' -and $m.Groups[2].Value -match '\.\d\d$|,\d{3}'))) {
+                $unit = if ([double]($m.Groups[2].Value -replace ',', '') -lt 1000) { ' per hour' } else { '' }
+                $value = "`$$($m.Groups[1].Value) - `$$($m.Groups[2].Value)$unit"
+            }
+            $pay = Get-PayRange $value
+        }
+        if ($label -match '(?i)remote|work ?(site|category|place)' -and $value -match '^(?i)((fully|100%)\s+)?remote\b') { $remote = $true }
+    }
+    return @{ Content = ((@($lines) + $text) -join "`n"); Pay = $pay; Remote = $remote }
+}
+
+function ConvertFrom-EightfoldSitemap {
+    <# The postings in a site map as @{ Id; Title; Url }. The address is all there is:
+       its words are the title and the places run together. Pure. #>
+    param([string]$Xml)
+    $out = foreach ($m in [regex]::Matches([string]$Xml, '<loc>\s*(https://[^<\s]+/careers/job/(\d+)-([^<\s?]+))[^<]*</loc>')) {
+        @{ Id = $m.Groups[2].Value; Url = $m.Groups[1].Value; Title = (([uri]::UnescapeDataString($m.Groups[3].Value) -replace '-+', ' ').Trim()) }
+    }
+    return @($out)
+}
+
+function Get-EightfoldSearch {
+    <# One search, read page by page on one of the two addresses. Returns @{ Jobs;
+       Total; Error }: Error is set when a page failed, with the rows before it kept. #>
+    param([string]$Site, [string]$Domain, [string]$Kind, [string]$Query, [string]$Location)
+    $path = if ($Kind -eq 'pcsx') { 'api/pcsx/search' } else { 'api/apply/v2/jobs' }
+    $uri  = "$Site/$path`?domain=$Domain&sort_by=timestamp&query=$([uri]::EscapeDataString($Query))&location=$([uri]::EscapeDataString($Location))"
+    $jobs = [System.Collections.Generic.List[object]]::new()
+    $total = 0; $start = 0; $last = ''; $err = ''
+    while ($start -lt $EightfoldMax) {
+        if ($start) { Start-Sleep -Milliseconds $script:Throttle }
+        try {
+            $r = ConvertFrom-EightfoldList (Invoke-Utf8Json "$uri&start=$start")
+            if ($null -eq $r) { throw 'the reply is not a postings list' }
+        } catch { $err = $_.Exception.Message; break }
+        $total = $r.Total
+        if ($r.Count -eq 0) { break }
+        # The same first row again means the site ignored the start position.
+        $first = if ($r.Jobs.Count) { $r.Jobs[0].Id } else { '' }
+        if ($first -and $first -eq $last) { $err = "the list did not move on from row $start"; break }
+        $last = $first
+        foreach ($j in $r.Jobs) { $jobs.Add($j) }
+        $start += $r.Count
+        if ($start -ge $total) { break }
+    }
+    return @{ Jobs = $jobs; Total = $total; Error = $err }
+}
+
+function Get-EightfoldJobs {
+    param($Src)
+    $site = Get-EightfoldSite $Src
+    $domain = ''
+    try {
+        $domain = ConvertFrom-EightfoldPage (Invoke-Html "$site/careers")
+        if (-not $domain) { throw 'the page names no employer domain' }
+    } catch {
+        # Domain in the source is only needed when the page can't be read.
+        if (-not $Src.ContainsKey('Domain') -or -not $Src.Domain) { throw "could not read the employer's domain from $site/careers: $($_.Exception.Message)" }
+        $domain = ([string]$Src.Domain).Trim().ToLower()
+        Write-Log "   Eightfold $($Src.Company): the career site page failed ($($_.Exception.Message)); using the Domain in the source, $domain" 'WARN'
+    }
+    $queries = @(if ($Src.ContainsKey('Queries')) { @($Src.Queries) | Where-Object { $_ } }); if ($queries.Count -eq 0) { $queries = @('') }
+    $places  = @(if ($Src.ContainsKey('Locations')) { @($Src.Locations) | Where-Object { $_ } }); if ($places.Count -eq 0) { $places = @('') }
+
+    $seen = @{}; $rows = [System.Collections.Generic.List[object]]::new()
+    $kinds = @('pcsx', 'v2'); $found = 0; $why = @()
+    foreach ($q in $queries) {
+        foreach ($loc in $places) {
+            $name = (@($q, $loc) | Where-Object { $_ }) -join ', '
+            if (-not $name) { $name = 'all postings' }
+            $r = $null; $errs = @()
+            foreach ($kind in $kinds) {
+                Start-Sleep -Milliseconds $script:Throttle
+                $r = Get-EightfoldSearch -Site $site -Domain $domain -Kind $kind -Query $q -Location $loc
+                # Once an address answers, the other one is not asked again.
+                if (-not $r.Error -or $r.Jobs.Count) { $kinds = @($kind); break }
+                $errs += "$kind`: $($r.Error)"
+            }
+            if ($r.Error -and $r.Jobs.Count -eq 0) {
+                $why += "$name ($($errs -join '; '))"
+                continue
+            }
+            $found++
+            if ($r.Error) { Write-Log "   Eightfold $($Src.Company): the list for $name stopped at $($r.Jobs.Count) of $($r.Total) ($($r.Error)); keeping what was read" 'WARN' }
+            elseif ($r.Total -gt $EightfoldMax) { Write-Log "   Eightfold $($Src.Company): $($r.Total) postings for $name, only the newest $($r.Jobs.Count) read -- add Locations or Queries to the source to narrow it" 'WARN' }
+            elseif ($r.Total - $r.Jobs.Count -gt [math]::Max(10, [math]::Ceiling($r.Total * 0.02))) { Write-Log "   Eightfold $($Src.Company): the site says $($r.Total) postings for $name but $($r.Jobs.Count) were read" 'WARN' }
+            Write-Log "   Eightfold $($Src.Company): $($r.Jobs.Count) of $($r.Total) for $name"
+            foreach ($j in $r.Jobs) { if (-not $seen.ContainsKey($j.Id)) { $seen[$j.Id] = $true; $rows.Add($j) } }
+        }
+    }
+
+    $out = @()
+    if ($found -eq 0) {
+        # Failover: the site map lists every posting, but only by its address.
+        $map = @()
+        try { $map = @(ConvertFrom-EightfoldSitemap (Invoke-Html "$site/careers/sitemap.xml?domain=$domain")) }
+        catch { Write-Log "   Eightfold $($Src.Company): the site map failed too ($($_.Exception.Message))" 'WARN' }
+        if ($map.Count -eq 0) { throw "the postings list failed: $($why -join '; ')" }
+        Write-Log "   Eightfold $($Src.Company): the postings list failed ($($why -join '; ')); using the site map's $($map.Count) addresses, with no text, pay or date" 'WARN'
+        foreach ($j in $map) {
+            $out += New-Posting -Source 'Eightfold' -Company $Src.Company -Title $j.Title -Location $j.Title -Url $j.Url -ReqId "$domain/$($j.Id)" -Posted '' -Content ''
+        }
+        return $out
+    }
+    if ($why.Count) { Write-Log "   Eightfold $($Src.Company): NOT COLLECTED this run: $($why -join '; ')" 'WARN' }
+
+    foreach ($j in $rows) {
+        $p = New-Posting -Source 'Eightfold' -Company $Src.Company -Title $j.Title -Location $j.Location `
+                 -Url "$site/careers/job/$($j.Id)" -ReqId "$domain/$($j.Id)" -Posted $j.Posted -Content ''
+        $detail = if ($kinds[0] -eq 'pcsx') { "$site/api/pcsx/position_details?position_id=$($j.Id)&domain=$domain" } else { "$site/api/apply/v2/jobs/$($j.Id)?domain=$domain" }
+        $out += ($p | Add-Member -NotePropertyName DetailPath -NotePropertyValue $detail -PassThru)
+    }
+    return $out
+}
+
+function Add-EightfoldDetail {
+    <# Text and pay from the posting's detail call. The employer's pay field wins
+       over pay found in the text. #>
+    param($Posting)
+    try {
+        $d = ConvertFrom-EightfoldDetail (Invoke-Utf8Json $Posting.DetailPath)
+        if ($null -eq $d) {
+            Write-Log "  detail for $($Posting.Company) / $($Posting.Title) had no posting text" 'WARN'
+        } else {
+            $Posting.Content = $d.Content
+            if ($d.Remote -and $Posting.Location -notmatch '(?i)\bremote\b') { $Posting.Location = (@('Remote', $Posting.Location) | Where-Object { $_ }) -join ' | ' }
+            $Posting.Pay          = if ($d.Pay) { $d.Pay } else { Get-PayRange $d.Content }
+            $Posting.Degree       = Get-DegreeFlag $Posting.Content
+            $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
+        }
+    } catch {
+        Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
+    }
+    Start-Sleep -Milliseconds $script:Throttle
+}
+
 # ============================================================================
 #  MAIN
 # ============================================================================
@@ -4228,6 +4490,7 @@ foreach ($src in $sources) {
             'Jobvite'    { $got = @(Get-JobviteJobs    $src) }
             'SuccessFactors' { $got = @(Get-SuccessFactorsJobs $src) }
             'Oracle'    { $got = @(Get-OracleJobs $src) }
+            'Eightfold' { $got = @(Get-EightfoldJobs $src) }
         }
         Write-Log "   $($got.Count) postings"
         $all += $got
@@ -4292,6 +4555,7 @@ if (-not $SkipDetail) {
                 'Jobvite'   { Add-JobviteDetail   $p }
                 'SuccessFactors' { Add-SuccessFactorsDetail $p }
                 'Oracle'    { Add-OracleDetail    $p }
+                'Eightfold' { Add-EightfoldDetail $p }
             }
         }
     }
