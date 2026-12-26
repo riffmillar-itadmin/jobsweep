@@ -10,7 +10,7 @@
 
       1. works out the provider and its keys from a careers URL
          (Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP WorkforceNow and MyJobs, Dayforce,
-         Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby)
+         Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby, Jobvite)
       2. or, given only a company name, guesses the slug and probes the providers
          that can be probed by name (Greenhouse, Lever, Dayforce, Rippling)
       3. checks that the board answers, counts its postings, and counts the titles
@@ -225,6 +225,13 @@ function ConvertFrom-CareersUrl {
     if ($m.Success -and $m.Groups[1].Value.ToLower() -notin @('api', 'b', 'meeting')) {
         return @{ Provider = 'Ashby'; Board = $m.Groups[1].Value }
     }
+
+    # Jobvite (1.19.0): a board or posting at jobs.jobvite.com/<Board>[/jobs|/job/<id>],
+    # or the older jobs.jobvite.com/careers/<Board>/... form. The case is kept.
+    $m = [regex]::Match($u, '(?i)^https?://jobs\.jobvite\.com/(?:careers/)?([A-Za-z0-9_-]{2,80})(?:[/?#]|$)')
+    if ($m.Success -and $m.Groups[1].Value.ToLower() -notin @('careers', 'support', 'api', 'static', '__assets__')) {
+        return @{ Provider = 'Jobvite'; Board = $m.Groups[1].Value }
+    }
     return $null
 }
 
@@ -268,6 +275,7 @@ function Get-SourceKey {
         'ApplicantPro' { return 'applicantpro|' + (& $g 'Tenant') }
         'SmartRecruiters' { return 'smartrecruiters|' + (& $g 'Board') }
         'Ashby'      { return 'ashby|' + (& $g 'Board') }
+        'Jobvite'    { return 'jobvite|' + (& $g 'Board') }
         default      { return ([string]$Src.Provider).ToLower() + '|' + (& $g 'Company') }
     }
 }
@@ -307,7 +315,7 @@ function Get-UnsupportedAtsHost {
     <# Applicant-tracking systems the collector does not read, by host pattern.
        Found on a careers page they are reported and tallied, not probed. #>
     return [ordered]@{
-        'Jobvite'          = 'jobvite\.com'
+        'Jobvite (no board name in the link)' = '\b(app|hire|www|careers)\.jobvite\.com'
         'Paycom'           = 'paycomonline\.(net|com)'
         'Taleo'            = 'taleo\.net'
         'Oracle Cloud HCM' = 'oraclecloud\.com/hcmUI'
@@ -577,6 +585,20 @@ function Invoke-SourceProbe {
                 $j = Invoke-ScoutRequest "https://api.ashbyhq.com/posting-api/job-board/$($Src.Board)"
                 $jobs = @(); if (& $prop $j 'jobs') { $jobs = @($j.jobs | Where-Object { -not ((& $prop $_ 'isListed') -and $_.isListed -eq $false) }) }
                 $r.Answered = $true; $r.Postings = $jobs.Count; $r.Titles = @($jobs | Where-Object { & $prop $_ 'title' } | ForEach-Object { [string]$_.title })
+            }
+            'Jobvite' {
+                # The first search page, as the collector reads it: up to 50 titles
+                # and the board's own count.
+                $h = [string](Invoke-ScoutRequest "https://jobs.jobvite.com/$($Src.Board)/search?p=0")
+                $titles = @([regex]::Matches($h, '(?is)class="[^"]*\bjv-job-list-name\b[^"]*"[^>]*>\s*<a\b[^>]*>(.*?)</a>') | ForEach-Object { ([Net.WebUtility]::HtmlDecode(($_.Groups[1].Value -replace '<[^>]+>', ''))).Trim() })
+                $qty = 0
+                $c = [regex]::Match($h, '(?i)jv-pagination-text[^>]*>\s*[\d,]+\s*-\s*[\d,]+\s+of\s+([\d,]+)')
+                if ($c.Success) { $qty = [int]($c.Groups[1].Value -replace ',', '') }
+                if ($qty -eq 0 -and $titles.Count -eq 0) { $r.Note = 'search page lists no postings (check the board name)' }
+                else {
+                    $r.Answered = $true; $r.Postings = [math]::Max($qty, $titles.Count); $r.Titles = $titles
+                    if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first page only' }
+                }
             }
             default { $r.Note = "not probed: run Invoke-JobSweep.ps1 -Source $($Src.Provider) -DryRun with the entry added" }
         }

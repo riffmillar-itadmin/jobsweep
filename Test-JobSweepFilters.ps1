@@ -133,6 +133,8 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-SmartRecruitersBoard','ConvertFrom-SmartRecruitersBoard','Get-SmartRecruitersUrl',
           'ConvertFrom-SmartRecruitersJobPage','Get-SmartRecruitersJobs','Add-SmartRecruitersDetail',
           'Get-AshbyBoard','Format-AshbyAmount','ConvertFrom-AshbyJob','Get-AshbyJobs',
+          'Get-JobviteBoard','ConvertTo-JobvitePlace','ConvertFrom-JobviteList','ConvertTo-JobvitePay',
+          'ConvertFrom-JobvitePage','Get-JobviteJobs','Add-JobviteDetail',
           'Get-IcimsForeignLocation','Add-IcimsDetail','ConvertTo-PostedDate')
 $parts = @()
 
@@ -750,7 +752,6 @@ Check 'floor: band reaching it is kept'  (Test-PayFloor '$68,000-$76,500' 75000)
 Check 'floor: top exactly at floor kept' (Test-PayFloor '$65,000 - $75,000 per year' 75000)   ''
 Check 'floor: unstated pay kept'         (Test-PayFloor '' 75000)                             ''
 Check 'floor: undecidable pay kept'      (Test-PayFloor '$1,500 - $2,000' 75000)              ''
-Check 'floor: off when not set'          (Test-PayFloor '$21.50 - $27.50 per hour')           ''
 Check 'travel: up to 75% drops'          (Test-TravelLimit 'This is a contract-to-hire position with up to 75% travel.' 25) 'travel up to 75% stated, limit is 25%'
 Check 'travel: travel up to 50% drops'   ([bool](Test-TravelLimit 'Travel up to 50% within the region.' 25)) $true
 Check 'travel: range uses its top'       (Test-TravelLimit 'Approximately 10-20% travel may be required.' 15) 'travel up to 20% stated, limit is 15%'
@@ -758,8 +759,17 @@ Check 'travel: en dash range'            (Test-TravelLimit ("Approximately 10" +
 Check 'travel: at the limit kept'        (Test-TravelLimit 'Travel: up to 25% of the time.' 25) ''
 Check 'travel: no figure kept'           (Test-TravelLimit 'Occasional travel to customer sites.' 25) ''
 Check 'travel: other percent ignored'    (Test-TravelLimit 'We match 401(k) at 100%. Travel is rare.' 25) ''
-Check 'travel: off when not set'         (Test-TravelLimit 'up to 75% travel')                ''
 Check 'travel: blank text kept'          (Test-TravelLimit '' 25)                             ''
+# The profile under test may set either key (a personal one usually does), so
+# these run against a copy of it with the keys at known values (1.19.0).
+$cfgKept = $Config
+$Config = $cfgKept.Clone(); $Config['PayFloor'] = 0; $Config['TravelMax'] = 0
+Check 'floor: off when not set'          (Test-PayFloor '$21.50 - $27.50 per hour')           ''
+Check 'travel: off when not set'         (Test-TravelLimit 'up to 75% travel')                ''
+$Config['PayFloor'] = 75000; $Config['TravelMax'] = 25
+Check 'floor: read from the profile'     ([bool](Test-PayFloor '$21.50 - $27.50 per hour'))   $true
+Check 'travel: read from the profile'    ([bool](Test-TravelLimit 'up to 75% travel'))        $true
+$Config = $cfgKept
 
 Write-Host "`n-- PROVIDER LICENSING: clinician and care-provider licensing (added 2026-12-15, 1.17.6) --"
 $pl = { param($ti, $tx) $h = @(Test-ProviderLicensing $ti $tx); if ($h.Count) { $h -join ', ' } else { 'keep' } }
@@ -1709,6 +1719,159 @@ $abNo = try { $null = Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = '
 Check 'Ashby: no jobs list fails loudly' $abNo 'threw'
 Remove-Item Function:\Invoke-Json, Function:\Write-Log
 
+# ---- JOBVITE, added 1.19.0 ---------------------------------------------------
+# Fixtures follow the markup two real boards serve, with invented employers and
+# postings: one lays its rows out as a table, the other as blocks, and only the
+# jv-job-list-* class names are shared.
+Write-Host "`n-- Jobvite: search pages in two layouts, paging, posting page, failover --"
+$jvTable = @'
+<table class="jv-job-list jv-search-list"><thead><tr><th scope="col">Job listing</th></tr></thead><tbody>
+<tr><td class="jv-job-list-name">
+  <a href="/examplelaw/job/oAbC1fwV">Systems Administrator</a>
+</td>
+<td class="jv-job-list-location">
+Remote<span>,</span>
+        <div class="jv-meta">
+            4 Locations
+        </div>
+</td></tr>
+<tr><td class="jv-job-list-name"><a href="/examplelaw/job/oABC1fwV">IT Support &amp; Training Specialist</a></td>
+<td class="jv-job-list-location">
+Hybrid Remote<span>,</span>
+            Harborview,
+            Westmark
+</td></tr>
+<tr><td class="jv-job-list-name"><a href="/examplelaw/job/oAbC1fwV">Systems Administrator</a></td><td class="jv-job-list-location">Remote</td></tr>
+<tr><td class="jv-job-list-name"><a href="/otherfirm/job/oZZZ1fwV">Elsewhere</a></td><td class="jv-job-list-location">Remote</td></tr>
+</tbody></table>
+<div class="jv-pagination"><div class="jv-pagination-text">
+1-2 of 3        </div>
+<a href="/examplelaw/search/?p=1" class="jv-pagination-next">
+Next <i class="icon icon-arrow3"></i></a></div>
+'@
+$jvBlocks = @'
+<div class="jv-job-item" onclick="window.location.href='/examplelaw/job/oDeF2fw1'">
+  <div class="jv-job-list-name">
+     <a href="/examplelaw/job/oDeF2fw1">Network Engineer</a>
+  </div>
+  <div class="jv-job-list-location">
+            Harborview,
+            Westmark
+        &mdash;
+        Example Operations Center
+  </div>
+  <div class="arrow"></div>
+</div>
+<div class="jv-pagination"><div class="jv-pagination-text">
+3-3 of 3        </div></div>
+'@
+$jvPost = @'
+<html><body><script type="application/ld+json">
+{ "@context": "http://schema.org", "@type": "JobPosting", "datePosted": "2026-11-12",
+  "description": "<p>Run Intune &amp; Entra ID.</p><p>Bachelor's degree or equivalent experience.</p>",
+  "identifier": "oAbC1fwV", "title": "Systems Administrator", "jobLocationType": "TELECOMMUTE",
+  "jobLocation": [
+    { "@type": "Place", "address": { "addressLocality": "Harborview", "addressRegion": "Westmark", "addressCountry": "United States" } },
+    { "@type": "Place", "address": { "addressLocality": "Northport", "addressRegion": "", "addressCountry": "Eastland" } } ],
+  "baseSalary": { "@type": "MonetaryAmount", "currency": "USD", "value": { "minValue": "88000", "maxValue": "104000", "unitText": "Annually" } } }
+</script>
+<h2 class="jv-header">
+     Systems Administrator </h2>
+<p class="jv-job-detail-meta">Professional Staff<span class='jv-inline-separator'></span>Remote<span>,</span> Harborview, Westmark</p>
+<div class="jv-job-detail-description" ng-non-bindable><h3>Description</h3><div><p>Run Intune &amp; Entra ID.</p></div></div>
+</body></html>
+'@
+
+Check 'JV board name trimmed'         (Get-JobviteBoard @{ Board = ' examplelaw ' }) 'examplelaw'
+$jvBad = try { Get-JobviteBoard @{ Board = 'example/../x' }; 'accepted' } catch { 'refused' }
+Check 'JV board name with a slash refused' $jvBad 'refused'
+$jvNone = try { Get-JobviteBoard @{ Company = 'x' }; 'accepted' } catch { 'refused' }
+Check 'JV missing board refused'      $jvNone 'refused'
+
+$jt = ConvertFrom-JobviteList $jvTable 'examplelaw'
+Check 'JV table: rows, repeat and other board left out' (($jt.Jobs | ForEach-Object Title) -join ', ') 'Systems Administrator, IT Support & Training Specialist'
+Check 'JV table: ids differ by case only' (($jt.Jobs | ForEach-Object Id) -join ',') 'oAbC1fwV,oABC1fwV'
+Check 'JV table: remote in several places' $jt.Jobs[0].Location 'Remote | 4 Locations'
+Check 'JV table: hybrid is its place'  $jt.Jobs[1].Location 'Harborview, Westmark'
+Check 'JV table: count and next page'  ('{0}|{1}' -f $jt.Total, $jt.Next) '3|/examplelaw/search/?p=1'
+$jb = ConvertFrom-JobviteList $jvBlocks 'examplelaw'
+Check 'JV blocks: row read'            ('{0}|{1}' -f $jb.Jobs[0].Id, $jb.Jobs[0].Title) 'oDeF2fw1|Network Engineer'
+Check 'JV blocks: site name dropped'   $jb.Jobs[0].Location 'Harborview, Westmark'
+Check 'JV blocks: last page has no next' $jb.Next ''
+Check 'JV list: next page of another board not followed' (ConvertFrom-JobviteList ($jvTable -replace '/examplelaw/search/', '/otherfirm/search/') 'examplelaw').Next ''
+Check 'JV list: row without a place'   (ConvertFrom-JobviteList '<td class="jv-job-list-name"><a href="/examplelaw/job/o1">Clerk</a></td>' 'examplelaw').Jobs[0].Location ''
+Check 'JV list: empty page'            ((ConvertFrom-JobviteList '' 'examplelaw').Jobs.Count) 0
+Check 'JV place: count with a site name' (ConvertTo-JobvitePlace '<div class="jv-meta">2 Locations</div> Operations Center') '2 Locations'
+Check 'JV place: count passes the screen' (Test-LocationMatch (ConvertTo-JobvitePlace 'Hybrid Remote<span>,</span><div>4 Locations</div>')).Ok $true
+Check 'JV place: remote with a country' (ConvertTo-JobvitePlace 'Remote<span>,</span> United States') 'Remote | United States'
+Check 'JV place: remote alone'         (ConvertTo-JobvitePlace 'Remote') 'Remote'
+
+Check 'JV pay: yearly'                 (ConvertTo-JobvitePay '88000' '104000' 'Annually' 'USD') '$88,000 - $104,000'
+Check 'JV pay: hourly rate marked Annually' (ConvertTo-JobvitePay '24.08' '36.12' 'Annually' 'USD') '$24.08 - $36.12 per hour'
+Check 'JV pay: hourly'                 (ConvertTo-JobvitePay '30' '41.5' 'Hourly' '') '$30.00 - $41.50 per hour'
+Check 'JV pay: blank fields'           (ConvertTo-JobvitePay '' '' '' '') ''
+
+$jp = ConvertFrom-JobvitePage $jvPost
+Check 'JV page: title and date'        ('{0}|{1}' -f $jp.Title, $jp.Posted) 'Systems Administrator|2026-11-12'
+Check 'JV page: every place, remote in front' $jp.Location 'Remote | Harborview, Westmark | Northport, Eastland'
+Check 'JV page: pay fields'            $jp.Pay '$88,000 - $104,000'
+Check 'JV page: text'                  ($jp.Content -like 'Run Intune & Entra ID.*') $true
+Check 'JV page: hybrid outranks telecommute' (ConvertFrom-JobvitePage ($jvPost -replace '>Remote<span>', '>Hybrid Remote<span>')).Location 'Harborview, Westmark | Northport, Eastland'
+$jf = ConvertFrom-JobvitePage ($jvPost -replace '"@context"', '"@context')
+Check 'JV page: bad block, page markup read' ('{0}|{1}|{2}' -f $jf.Title, $jf.Location, ($jf.Content -like '*Run Intune & Entra ID.*')) 'Systems Administrator|Remote|True'
+Check 'JV page: nothing there is null' ($null -eq (ConvertFrom-JobvitePage '<html>none</html>')) $true
+
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:jvCalls = @(); $script:jvMode = 'ok'
+function Invoke-Html { param([string]$Uri)
+    $script:jvCalls += $Uri
+    if ($Uri -like '*/search?p=0') {
+        if ($script:jvMode -in 'down', 'gone') { throw 'HTTP 500 from the fake search' }
+        if ($script:jvMode -eq 'empty') { return '<html></html>' }
+        return $jvTable
+    }
+    if ($Uri -like '*/search/?p=1') { if ($script:jvMode -eq 'short') { throw 'HTTP 502 from the fake search' } else { return $jvBlocks } }
+    if ($Uri -like '*/jobs') { if ($script:jvMode -eq 'down') { return $jvBlocks } else { return '<html></html>' } }
+    if ($Uri -clike '*/job/oAbC1fwV') { return $jvPost }
+    throw "HTTP 404 from the fake page $Uri"
+}
+$script:Throttle = 0
+$jvSrc = @{ Company = 'Example Law Group'; Board = 'examplelaw' }
+$jv = @(Get-JobviteJobs $jvSrc)
+Check 'JV: both pages read'            $jv.Count 3
+Check 'JV: follows the next link'      ($script:jvCalls -join ' ') 'https://jobs.jobvite.com/examplelaw/search?p=0 https://jobs.jobvite.com/examplelaw/search/?p=1'
+Check 'JV: key and link'               ('{0} {1}' -f $jv[0].Key, $jv[0].Url) 'Jobvite|oAbC1fwV https://jobs.jobvite.com/examplelaw/job/oAbC1fwV'
+Check 'JV: counts match, no warning'   (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
+
+Add-JobviteDetail $jv[0]
+Check 'JV detail: places replace the count' $jv[0].Location 'Remote | Harborview, Westmark | Northport, Eastland'
+Check 'JV detail: date and pay'        ('{0}|{1}' -f $jv[0].Posted, $jv[0].Pay) '2026-11-12|$88,000 - $104,000'
+Check 'JV detail: degree read'         $jv[0].Degree 'equivalency'
+Add-JobviteDetail $jv[2]
+Check 'JV detail: failure is a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN]*detail fetch failed for Example Law Group / Network Engineer*' }).Count) 1
+Check 'JV detail: failure keeps row'   $jv[2].Location 'Harborview, Westmark'
+
+$script:jvMode = 'short'; $script:testLog = @()
+Check 'JV: later page fails, rows kept' (@(Get-JobviteJobs $jvSrc).Count) 2
+Check 'JV: later page failure warned'  (@($script:testLog | Where-Object { $_ -like '[[]WARN]*search page 2 failed*keeping the 2 postings*' }).Count) 1
+Check 'JV: short count warned'         (@($script:testLog | Where-Object { $_ -like '[[]WARN]*says 3 postings but 2 were read*' }).Count) 1
+$script:jvMode = 'down'; $script:testLog = @()
+Check 'JV failover: jobs page read'    ((@(Get-JobviteJobs $jvSrc) | ForEach-Object Title) -join ',') 'Network Engineer'
+Check 'JV failover: warned'            (@($script:testLog | Where-Object { $_ -like '[[]WARN]*search failed (HTTP 500*may leave postings out*' }).Count) 1
+$script:jvMode = 'gone'
+$jvGone = try { $null = Get-JobviteJobs $jvSrc; 'returned' } catch { 'threw' }
+Check 'JV: search down and no jobs page fails loudly' $jvGone 'threw'
+$script:jvMode = 'empty'; $script:testLog = @()
+Check 'JV: empty board is no postings' (@(Get-JobviteJobs $jvSrc).Count) 0
+Check 'JV: empty board is a warning'   (@($script:testLog | Where-Object { $_ -like '[[]WARN]*list no postings; check the board name*' }).Count) 1
+Remove-Item Function:\Invoke-Html, Function:\Write-Log
+
 # ---- POSTED DATES, added 1.17.3 ----------------------------------------------
 # PowerShell 7 turns ISO timestamps into DateTime while parsing JSON, and a
 # DateTime in a string prints in US format with a time. ADP, Greenhouse and
@@ -1924,6 +2087,7 @@ $needs = @{
     Greenhouse = @('Token'); Lever = @('Token'); Workday = @('WdHost', 'Tenant', 'Site'); iCIMS = @('BaseUrl')
     UltiPro = @('Tenant', 'BoardId'); ADP = @('Cid', 'CcId'); Dayforce = @('Namespace'); Microsoft = @('Queries')
     Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board'); Ashby = @('Board')
+    Jobvite = @('Board')
 }
 $badSrc = @()
 foreach ($s in @($Config.Sources)) {
@@ -1944,6 +2108,9 @@ foreach ($s in @($Config.Sources)) {
     }
     if ([string]$s.Provider -eq 'Ashby') {
         try { $null = Get-AshbyBoard $s } catch { $badSrc += "$($s.Company) (Ashby): $($_.Exception.Message)" }
+    }
+    if ([string]$s.Provider -eq 'Jobvite') {
+        try { $null = Get-JobviteBoard $s } catch { $badSrc += "$($s.Company) (Jobvite): $($_.Exception.Message)" }
     }
 }
 Check 'every source has its keys'  ($badSrc -join '; ')  ''
@@ -2005,6 +2172,11 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'Ashby board'                (& $u 'https://jobs.ashbyhq.com/ExampleOutfitters') "@{ Provider='Ashby'; Board='ExampleOutfitters' }"
     Check 'Ashby posting'              (& $u 'https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000001/application?src=x') "@{ Provider='Ashby'; Board='exampleoutfitters' }"
     Check 'Ashby API URL'              (& $u 'https://api.ashbyhq.com/posting-api/job-board/exampleoutfitters?includeCompensation=true') "@{ Provider='Ashby'; Board='exampleoutfitters' }"
+    Check 'Jobvite board'              (& $u 'https://jobs.jobvite.com/examplelaw/jobs') "@{ Provider='Jobvite'; Board='examplelaw' }"
+    Check 'Jobvite posting'            (& $u 'https://jobs.jobvite.com/ExampleLaw/job/oAbC1fwV/apply?src=x') "@{ Provider='Jobvite'; Board='ExampleLaw' }"
+    Check 'Jobvite older careers path' (& $u 'https://jobs.jobvite.com/careers/examplelaw/jobs') "@{ Provider='Jobvite'; Board='examplelaw' }"
+    Check 'Jobvite bare careers path'  (& $u 'https://jobs.jobvite.com/careers') 'none'
+    Check 'Jobvite app host is not a board' (& $u 'https://app.jobvite.com/CompanyJobs/Careers.aspx?c=x') 'none'
     Check 'Ashby api path not a board' (& $u 'https://jobs.ashbyhq.com/api/non-user-graphql') 'none'
     Check 'SmartRecruiters app path is not a board' (& $u 'https://jobs.smartrecruiters.com/oneclick-ui/company/x/job/1') 'none'
     Check 'unknown site'           (& $u 'https://www.example.com/careers')                                'none'
@@ -2026,6 +2198,7 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'key: ApplicantPro tenant'   (Get-SourceKey @{ Provider='ApplicantPro'; Tenant='ExampleCU' }) 'applicantpro|examplecu'
     Check 'key: SmartRecruiters board' (Get-SourceKey @{ Provider='SmartRecruiters'; Board='ExampleOutfitters1' }) 'smartrecruiters|exampleoutfitters1'
     Check 'key: Ashby board'           (Get-SourceKey @{ Provider='Ashby'; Board='ExampleOutfitters' }) 'ashby|exampleoutfitters'
+    Check 'key: Jobvite board'         (Get-SourceKey @{ Provider='Jobvite'; Board='ExampleLaw' }) 'jobvite|examplelaw'
     Check 'key: ADP MyJobs site'       (Get-SourceKey @{ Provider='ADP'; MyJobs='ExampleCareers' }) 'adp|myjobs|examplecareers'
     Check 'key: ADP WorkforceNow cid'  (Get-SourceKey @{ Provider='ADP'; Cid='00000000-0000-0000-0000-00000000000A'; CcId='19000101_000001' }) 'adp|00000000-0000-0000-0000-00000000000a'
     Check 'name from Rippling board'   (Get-NameFromSource @{ Provider='Rippling'; Board='example-robotics' }) 'example-robotics'
@@ -2250,8 +2423,12 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     Check 'ATS: Greenhouse EU link'     ('{0} {1} {2}' -f $a.Kind, $a.Ats, $a.Src.Token) 'supported Greenhouse exampleclinic'
     $a = Find-AtsReference '<a href="https://recruiting.paylocity.com/recruiting/jobs/All/00000000-0000-0000-0000-0000000000aa/Example-Clinic">Openings</a>' 'https://x.example.org/careers'
     Check 'ATS: Paylocity link'         ('{0} {1}' -f $a.Kind, $a.Ats) 'supported Paylocity'
-    $a = Find-AtsReference '<a href="https://jobs.jobvite.com/exampleclinic/jobs">Jobs</a> <a href="https://boards.greenhouse.io/exampleclinic">GH</a>' 'https://x.example.org/careers'
+    $a = Find-AtsReference '<a href="https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=EXAMPLE">Jobs</a> <a href="https://boards.greenhouse.io/exampleclinic">GH</a>' 'https://x.example.org/careers'
     Check 'ATS: supported wins'         $a.Ats 'Greenhouse'
+    $a = Find-AtsReference '<a href="https://jobs.jobvite.com/exampleclinic/jobs">Jobs</a>' 'https://x.example.org/careers'
+    Check 'ATS: Jobvite link'           ('{0} {1} {2}' -f $a.Kind, $a.Ats, $a.Src.Board) 'supported Jobvite exampleclinic'
+    $a = Find-AtsReference '<a href="https://app.jobvite.com/CompanyJobs/Careers.aspx?c=x">Jobs</a>' 'https://x.example.org/careers'
+    Check 'ATS: Jobvite link with no board' ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Jobvite (no board name in the link)'
     $a = Find-AtsReference '<a href="https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=EXAMPLE">Apply</a>' 'https://x.example.org/careers'
     Check 'ATS: unsupported named'      ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Paycom'
     $a = Find-AtsReference '<script src="https://careers-content.clearcompany.com/js/v1/career-site.js?siteId=x"></script>' 'https://x.example.org/careers'
@@ -2290,7 +2467,7 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     Check 'browser: many links'         (Test-PageNeedsBrowser '<div id="app"></div>' 40) $false
     Check 'browser: no links at all'    (Test-PageNeedsBrowser '<html><body><script src="/bundle.js"></script></body></html>' 0) $true
     Check 'browser: a few links, no shell' (Test-PageNeedsBrowser '<p>Hello</p>' 6) $false
-    Check 'unsupported list has names'  ((Get-UnsupportedAtsHost).Contains('Jobvite')) $true
+    Check 'unsupported list has names'  ((Get-UnsupportedAtsHost).Contains('Paycom')) $true
 } else {
     Check 'finder needs the scout and the employer script' $false $true
 }
