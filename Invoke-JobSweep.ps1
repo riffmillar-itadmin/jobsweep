@@ -37,7 +37,7 @@
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
     UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters,
-    Ashby, Jobvite or SuccessFactors. Omit for all.
+    Ashby, Jobvite, SuccessFactors or Oracle. Omit for all.
 
 .PARAMETER DryRun
     Fetch, screen and report, but do NOT update the seen-state file. Safe to re-run.
@@ -240,6 +240,9 @@
     site on the employer's own address (BaseUrl), read from its search pages, or
     from its job feed where those have no rows to read, with the posting pages as
     failover; the scout and finder recognise it.
+    1.21.0 (2026-12-25): Oracle provider for an Oracle Cloud HCM career site
+    (BaseUrl, up to /sites/<name>), read from its REST API with the site number and
+    host its page names; the scout and finder recognise it.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -250,7 +253,7 @@ param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
     # profile, else the folder this script lives in.
     [string] $OutputRoot,
-    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors')]
+    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors','Oracle')]
     [string] $Source,
     [switch] $DryRun,
     [switch] $SkipDetail,
@@ -272,7 +275,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.20.0'
+$JobSweepVersion = '1.21.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -732,6 +735,19 @@ function Invoke-Json {
     if ($Headers)    { $p['Headers']    = $Headers }
     if ($WebSession) { $p['WebSession'] = $WebSession }
     return Invoke-WithRetry -Label $Label -Action { Invoke-RestMethod @p }
+}
+
+function Invoke-Utf8Json {
+    <# A JSON reply read as UTF-8 whatever its header says. Oracle names no charset,
+       and Windows PowerShell 5.1 then takes the text as Latin-1, so an accented
+       letter in a title or place arrives as two wrong ones (1.21.0). Reading the
+       bytes gives both editions the same text. #>
+    param([string]$Uri)
+    $t = $script:WebTimeout
+    $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action {
+        Invoke-WebRequest -Uri $Uri -UserAgent $UserAgent -UseBasicParsing @t
+    }
+    return ([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json)
 }
 
 function Invoke-Html {
@@ -3912,6 +3928,184 @@ function Add-SuccessFactorsDetail {
     Start-Sleep -Milliseconds $script:Throttle
 }
 
+# ---- Oracle -----------------------------------------------------------------
+# An Oracle Cloud HCM career site, added 1.21.0. BaseUrl is the site's address up
+# to its name: https://<pod>.fa.<region>.oraclecloud.com/hcmUI/CandidateExperience/
+# en/sites/CX_1, or https://careers.<employer>.com/en/sites/<name> where the
+# employer uses its own domain.
+#
+# The site is an app over a public REST API, and its page names the two things the
+# API needs: the oraclecloud.com host and the site number. Neither can be taken
+# from the address. An employer's own domain does not serve the API, and a site
+# name used as the number is not refused: it answers with another list (921
+# postings instead of 757 on the site where this was found).
+#
+# The list has the title, date and every place, 100 rows to a page; each
+# survivor's detail call has the text and the employer's own fields.
+
+function Get-OracleSite {
+    <# A source's BaseUrl as @{ Page; Host; Name }: the site's address with any
+       posting, search or query after the name cut off. Throws on anything else, so
+       a bad entry fails loudly. Pure. #>
+    param($Src)
+    $b = ''
+    if ($Src.ContainsKey('BaseUrl') -and $Src.BaseUrl) { $b = ([string]$Src.BaseUrl).Trim() }
+    $m = [regex]::Match($b, '^(?i)https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?((?:/hcmUI/CandidateExperience)?/[a-z]{2,3}(?:-[a-z0-9]{2,4})?/sites/([\w-]+))(?:[/?#]|$)')
+    if (-not $m.Success) { throw "Oracle BaseUrl '$b' is not a career site address ending in /sites/<name>" }
+    $h = $m.Groups[1].Value.ToLower()
+    return @{ Page = "https://$h$($m.Groups[2].Value)"; Host = $h; Name = $m.Groups[3].Value }
+}
+
+function ConvertFrom-OracleSitePage {
+    <# @{ Api; Number } from a career site's page, or $null when it does not name
+       both. Only an oraclecloud.com host is accepted as the API. Pure. #>
+    param([string]$Html)
+    $n = [regex]::Match([string]$Html, '(?i)\bdata-sitenumber="([\w-]+)"')
+    $a = [regex]::Match([string]$Html, '(?i)\bdata-apibaseurl="(https://[a-z0-9.-]+\.oraclecloud\.com)(?::443)?/?"')
+    if (-not $n.Success -or -not $a.Success) { return $null }
+    return @{ Api = $a.Groups[1].Value.ToLower(); Number = $n.Groups[1].Value }
+}
+
+function ConvertTo-OraclePlace {
+    <# "Harborview, WM, United States" as "Harborview, WM". The country alone is
+       kept, because it is the only place given. Pure. #>
+    param([string]$Text)
+    return (($Text -replace '\s+', ' ').Trim() -replace '(?i),\s*United States$', '')
+}
+
+function ConvertFrom-OracleList {
+    <# One list reply reduced to @{ Jobs; Total; Step }: Jobs is @{ Id; Title;
+       Location; Posted }, Step is how far to move for the next page. A site may
+       serve fewer rows than it was asked for, so the row count is not the step.
+       Returns $null when the reply is not a list. Pure. #>
+    param($Reply)
+    $item = Get-JsonValue $Reply 'items' | Where-Object { $null -ne $_ } | Select-Object -First 1
+    if ($null -eq $item -or $item.PSObject.Properties.Name -notcontains 'TotalJobsCount') { return $null }
+    $jobs = [System.Collections.Generic.List[object]]::new()
+    foreach ($r in @(Get-JsonValue $item 'requisitionList')) {
+        $id = [string](Get-JsonValue $r 'Id')
+        $title = Convert-HtmlToText ([string](Get-JsonValue $r 'Title'))
+        if (-not $id -or [string]::IsNullOrWhiteSpace($title)) { continue }
+        $locs = @()
+        foreach ($p in @(@([string](Get-JsonValue $r 'PrimaryLocation')) + @(Get-JsonValue $r 'secondaryLocations' | ForEach-Object { [string](Get-JsonValue $_ 'Name') }))) {
+            $one = ConvertTo-OraclePlace $p
+            if ($one -and $locs -notcontains $one) { $locs += $one }
+        }
+        if ([string](Get-JsonValue $r 'WorkplaceTypeCode') -eq 'ORA_REMOTE') { $locs = @('Remote') + $locs }
+        $jobs.Add(@{ Id = $id; Title = $title; Location = ($locs -join ' | '); Posted = [string](Get-JsonValue $r 'PostedDate') })
+    }
+    $step = [int](Get-JsonValue $item 'Limit')
+    if ($step -lt 1) { $step = [math]::Max(1, $jobs.Count) }
+    return @{ Jobs = @($jobs); Total = [int]$item.TotalJobsCount; Step = $step }
+}
+
+function ConvertFrom-OracleDetail {
+    <# One posting's detail reply reduced to @{ Content; Pay; Remote }, or $null when
+       it has no text. The employer's own labelled fields go first, because pay and
+       a remote or onsite answer often sit only there. The Internal... fields are
+       left out: they are for the employer's staff. Pure. #>
+    param($Reply)
+    $item = Get-JsonValue $Reply 'items' | Where-Object { $null -ne $_ } | Select-Object -First 1
+    if ($null -eq $item) { return $null }
+    $text = @(foreach ($k in 'ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr', 'CorporateDescriptionStr') {
+        $one = Convert-HtmlToText ([string](Get-JsonValue $item $k))
+        if ($one) { $one }
+    })
+    if ($text.Count -eq 0) {
+        $one = Convert-HtmlToText ([string](Get-JsonValue $item 'ShortDescriptionStr'))
+        if (-not $one) { return $null }
+        $text = @($one)
+    }
+    $lines = @(); $pay = ''; $remote = ([string](Get-JsonValue $item 'WorkplaceTypeCode') -eq 'ORA_REMOTE')
+    foreach ($f in @(Get-JsonValue $item 'requisitionFlexFields')) {
+        $label = Convert-HtmlToText ([string](Get-JsonValue $f 'Prompt')); $value = Convert-HtmlToText ([string](Get-JsonValue $f 'Value'))
+        if (-not $label -or -not $value) { continue }
+        $lines += "${label}: $value"
+        if (-not $pay -and $label -match '(?i)\b(pay|salary|compensation|wage)\b') { $pay = Get-PayRange $value }
+        if ($label -match '(?i)\bremote\b' -and $value -match '^(?i)((fully|100%)\s+)?remote\b') { $remote = $true }
+    }
+    $study = Convert-HtmlToText ([string](Get-JsonValue $item 'StudyLevel'))
+    if ($study) { $lines += "Education: $study" }
+    return @{ Content = ((@($lines) + $text) -join "`n"); Pay = $pay; Remote = $remote }
+}
+
+function Get-OracleJobs {
+    param($Src)
+    $site = Get-OracleSite $Src
+    $api = $null
+    try {
+        $api = ConvertFrom-OracleSitePage (Invoke-Html $site.Page)
+        if ($null -eq $api) { throw 'the page does not name a site number and an oraclecloud.com host' }
+    } catch {
+        # The address stands in only where it carries the number itself.
+        if ($site.Host -notlike '*.oraclecloud.com' -or $site.Name -cnotmatch '^CX(_\d+)?$') {
+            throw "could not read the site number from $($site.Page): $($_.Exception.Message)"
+        }
+        Write-Log "   Oracle $($Src.Company): the career site page failed ($($_.Exception.Message)); using the number in its address, $($site.Name)" 'WARN'
+        $api = @{ Api = "https://$($site.Host)"; Number = $site.Name }
+    }
+    $rest = "$($api.Api)/hcmRestApi/resources/latest"
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    $total = 0; $start = 0; $whole = $true
+    for ($page = 1; $page -le 200; $page++) {
+        if ($page -gt 1) { Start-Sleep -Milliseconds $script:Throttle }
+        try {
+            $r = ConvertFrom-OracleList (Invoke-Utf8Json "$rest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber=$($api.Number),limit=100,offset=$start,sortBy=POSTING_DATES_DESC")
+            if ($null -eq $r) { throw 'the reply is not a postings list' }
+        } catch {
+            if ($rows.Count -eq 0) { throw }
+            $whole = $false
+            Write-Log "   Oracle $($Src.Company): the list from row $start failed ($($_.Exception.Message)); keeping the $($rows.Count) postings read so far" 'WARN'
+            break
+        }
+        if ($r.Total -gt $total) { $total = $r.Total }
+        foreach ($j in $r.Jobs) {
+            if ($seen.ContainsKey($j.Id)) { continue }
+            $seen[$j.Id] = $true; $rows.Add($j)
+        }
+        $start += $r.Step
+        if ($r.Jobs.Count -eq 0 -or $start -ge $total) { break }
+    }
+    # The count includes a few postings a site no longer serves, so only a real gap
+    # is a warning.
+    $short = $total - $rows.Count
+    if ($whole -and $short -gt [math]::Max(10, [math]::Ceiling($total * 0.02))) {
+        Write-Log "   Oracle $($Src.Company): the site says $total postings but $($rows.Count) were read" 'WARN'
+    }
+    $out = @()
+    $pod = ($api.Api -replace '^https://', '') -replace '\.oraclecloud\.com$', ''
+    # Every employer numbers from its own small series, so the pod goes in the id.
+    foreach ($j in $rows) {
+        $p = New-Posting -Source 'Oracle' -Company $Src.Company -Title $j.Title `
+                 -Location $j.Location -Url "$($site.Page)/job/$($j.Id)" -ReqId "$pod/$($j.Id)" -Posted $j.Posted -Content ''
+        $out += ($p | Add-Member -NotePropertyName DetailPath -NotePropertyValue "$rest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22$($j.Id)%22,siteNumber=$($api.Number)" -PassThru)
+    }
+    Write-Log ("   Oracle {0}: {1} postings of {2} -- site {3} on {4}" -f $Src.Company, $out.Count, $total, $api.Number, $pod)
+    return $out
+}
+
+function Add-OracleDetail {
+    <# Text and pay from the posting's detail call. The employer's pay field wins
+       over pay found in the text. #>
+    param($Posting)
+    try {
+        $d = ConvertFrom-OracleDetail (Invoke-Utf8Json $Posting.DetailPath)
+        if ($null -eq $d) {
+            Write-Log "  detail for $($Posting.Company) / $($Posting.Title) had no posting text" 'WARN'
+        } else {
+            $Posting.Content = $d.Content
+            if ($d.Remote -and $Posting.Location -notlike 'Remote*') { $Posting.Location = (@('Remote', $Posting.Location) | Where-Object { $_ }) -join ' | ' }
+            $Posting.Pay          = if ($d.Pay) { $d.Pay } else { Get-PayRange $d.Content }
+            $Posting.Degree       = Get-DegreeFlag $Posting.Content
+            $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
+        }
+    } catch {
+        Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
+    }
+    Start-Sleep -Milliseconds $script:Throttle
+}
+
 # ============================================================================
 #  MAIN
 # ============================================================================
@@ -4033,6 +4227,7 @@ foreach ($src in $sources) {
             'Ashby'      { $got = @(Get-AshbyJobs      $src) }
             'Jobvite'    { $got = @(Get-JobviteJobs    $src) }
             'SuccessFactors' { $got = @(Get-SuccessFactorsJobs $src) }
+            'Oracle'    { $got = @(Get-OracleJobs $src) }
         }
         Write-Log "   $($got.Count) postings"
         $all += $got
@@ -4096,6 +4291,7 @@ if (-not $SkipDetail) {
                 'SmartRecruiters' { Add-SmartRecruitersDetail $p }
                 'Jobvite'   { Add-JobviteDetail   $p }
                 'SuccessFactors' { Add-SuccessFactorsDetail $p }
+                'Oracle'    { Add-OracleDetail    $p }
             }
         }
     }

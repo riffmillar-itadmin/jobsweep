@@ -11,7 +11,7 @@
       1. works out the provider and its keys from a careers URL
          (Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP WorkforceNow and MyJobs, Dayforce,
          Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby, Jobvite,
-         SuccessFactors)
+         SuccessFactors, Oracle)
       2. or, given only a company name, guesses the slug and probes the providers
          that can be probed by name (Greenhouse, Lever, Dayforce, Rippling)
       3. checks that the board answers, counts its postings, and counts the titles
@@ -234,6 +234,13 @@ function ConvertFrom-CareersUrl {
         return @{ Provider = 'Jobvite'; Board = $m.Groups[1].Value }
     }
 
+    # Oracle Cloud HCM (1.21.0): a career site at .../hcmUI/CandidateExperience/<lang>/
+    # sites/<name>, or on the employer's own domain, where the address must go on to
+    # a job or a job list, because /en/sites/ alone could be anyone's.
+    $m = [regex]::Match($u, '(?i)^https?://([a-z0-9.-]+\.oraclecloud\.com)(?::443)?(/hcmUI/CandidateExperience/[a-z]{2,3}(?:-[a-z0-9]{2,4})?/sites/[\w-]+)(?:[/?#]|$)')
+    if (-not $m.Success) { $m = [regex]::Match($u, '(?i)^https?://([a-z0-9.-]+\.[a-z]{2,})(/[a-z]{2,3}(?:-[a-z0-9]{2,4})?/sites/[\w-]+)/(?:jobs|requisitions|job/\w+)(?:[/?#]|$)') }
+    if ($m.Success) { return @{ Provider = 'Oracle'; BaseUrl = ('https://' + $m.Groups[1].Value.ToLower() + $m.Groups[2].Value) } }
+
     # SuccessFactors (1.20.0): the career site is on the employer's own address, so
     # only its path tells: a posting at /job/<slug>/<long id>/, with a brand in front
     # or a newer <id>-<locale> on some sites, or a search page with the platform's
@@ -285,6 +292,7 @@ function Get-SourceKey {
         'Ashby'      { return 'ashby|' + (& $g 'Board') }
         'Jobvite'    { return 'jobvite|' + (& $g 'Board') }
         'SuccessFactors' { return 'successfactors|' + (& $g 'BaseUrl') }
+        'Oracle'     { return 'oracle|' + (& $g 'BaseUrl') }
         default      { return ([string]$Src.Provider).ToLower() + '|' + (& $g 'Company') }
     }
 }
@@ -327,7 +335,7 @@ function Get-UnsupportedAtsHost {
         'Jobvite (no board name in the link)' = '\b(app|hire|www|careers)\.jobvite\.com'
         'Paycom'           = 'paycomonline\.(net|com)'
         'Taleo'            = 'taleo\.net'
-        'Oracle Cloud HCM' = 'oraclecloud\.com/hcmUI'
+        'Oracle Cloud HCM (career site address not in the link)' = 'oraclecloud\.com/hcmUI'
         'SuccessFactors (career site address not in the link)' = 'successfactors\.(com|eu)|\bsapsf\.(com|eu)|jobs\.sap\.com'
         'BrassRing'        = 'brassring\.com'
         'BambooHR'         = 'bamboohr\.com/(careers|jobs)'
@@ -412,6 +420,10 @@ function Find-AtsReference {
     # host, so the page is the site and its address is the BaseUrl (1.20.0).
     if ([string]$Html -match '(?i)\brmkcdn\.successfactors\.com/' -and $PageUrl -match '^(?i)https?://([a-z0-9.-]+\.[a-z]{2,})(?:[/?#]|$)') {
         return @{ Kind = 'supported'; Ats = 'SuccessFactors'; Src = @{ Provider = 'SuccessFactors'; BaseUrl = ('https://' + $Matches[1].ToLower()) }; Url = $PageUrl }
+    }
+    # An Oracle site on the employer's own domain names its number in its page (1.21.0).
+    if ([string]$Html -match '(?i)\bdata-sitenumber="[\w-]+"' -and $PageUrl -match '^(?i)https?://([a-z0-9.-]+\.[a-z]{2,})(/[a-z]{2,3}(?:-[a-z0-9]{2,4})?/sites/[\w-]+)(?:[/?#]|$)') {
+        return @{ Kind = 'supported'; Ats = 'Oracle'; Src = @{ Provider = 'Oracle'; BaseUrl = ('https://' + $Matches[1].ToLower() + $Matches[2]) }; Url = $PageUrl }
     }
     $un = Get-UnsupportedAtsHost
     foreach ($k in $un.Keys) {
@@ -637,6 +649,26 @@ function Invoke-SourceProbe {
                     else {
                         $r.Answered = $true; $r.Postings = [math]::Max($qty, $titles.Count); $r.Titles = $titles
                         if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first page only' }
+                    }
+                }
+            }
+            'Oracle' {
+                # The site's page names the API host and the site number; the address can't
+                # be trusted for either. It may be the employer's own host, so its
+                # robots.txt is checked first.
+                $c = Invoke-PageRequest $Src.BaseUrl
+                $n = [regex]::Match($c.Html, '(?i)\bdata-sitenumber="([\w-]+)"')
+                $a = [regex]::Match($c.Html, '(?i)\bdata-apibaseurl="(https://[a-z0-9.-]+\.oraclecloud\.com)(?::443)?/?"')
+                if (-not $c.Ok) { $r.Note = "no answer: $($c.Note)" }
+                elseif (-not $n.Success -or -not $a.Success) { $r.Note = 'the page names no Oracle site number (not an Oracle career site)' }
+                else {
+                    $j = Invoke-ScoutRequest "$($a.Groups[1].Value)/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=$($n.Groups[1].Value),limit=100,offset=0,sortBy=POSTING_DATES_DESC"
+                    $item = if ($j.PSObject.Properties.Name -contains 'items') { $j.items | Select-Object -First 1 }
+                    if ($null -eq $item -or $item.PSObject.Properties.Name -notcontains 'TotalJobsCount') { $r.Note = 'the postings list did not answer' }
+                    else {
+                        $titles = @($item.requisitionList | Where-Object { $_ } | ForEach-Object { [Net.WebUtility]::HtmlDecode([string]$_.Title).Trim() })
+                        $r.Answered = $true; $r.Postings = [int]$item.TotalJobsCount; $r.Titles = $titles
+                        if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first 100 only' }
                     }
                 }
             }
