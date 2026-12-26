@@ -135,6 +135,10 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-AshbyBoard','Format-AshbyAmount','ConvertFrom-AshbyJob','Get-AshbyJobs',
           'Get-JobviteBoard','ConvertTo-JobvitePlace','ConvertFrom-JobviteList','ConvertTo-JobvitePay',
           'ConvertFrom-JobvitePage','Get-JobviteJobs','Add-JobviteDetail',
+          'Get-SuccessFactorsBase','ConvertTo-SuccessFactorsPlace','ConvertTo-SuccessFactorsDate',
+          'ConvertFrom-SuccessFactorsList','ConvertFrom-SuccessFactorsPage','Get-SuccessFactorsSitemapPath',
+          'ConvertFrom-SuccessFactorsFeed',
+          'Get-SuccessFactorsJobs','Add-SuccessFactorsDetail',
           'Get-IcimsForeignLocation','Add-IcimsDetail','ConvertTo-PostedDate')
 $parts = @()
 
@@ -1872,6 +1876,163 @@ Check 'JV: empty board is no postings' (@(Get-JobviteJobs $jvSrc).Count) 0
 Check 'JV: empty board is a warning'   (@($script:testLog | Where-Object { $_ -like '[[]WARN]*list no postings; check the board name*' }).Count) 1
 Remove-Item Function:\Invoke-Html, Function:\Write-Log
 
+# ---- SUCCESSFACTORS, added 1.20.0 --------------------------------------------
+# Fixtures follow the markup a real career site serves, with an invented employer:
+# rows that repeat the title and place for phones, a label with the total, and a
+# posting page in microdata whose fields sit in labelled layout tokens.
+Write-Host "`n-- SuccessFactors: search rows, paging, posting page, sitemap failover --"
+$sfRow = { param($id, $title, $loc, $date) @"
+<tr class="data-row"><td class="colTitle" headers="hdrTitle"><span class="jobTitle hidden-phone">
+ <a href="/job/Harborview-$($title -replace '[^A-Za-z]+','-')-WM-00001/$id/" class="jobTitle-link">$title</a></span>
+ <div class="jobdetail-phone visible-phone"><span class="jobTitle visible-phone"><a class="jobTitle-link" href="/job/Harborview-x/$id/">$title</a></span>
+ <span class="jobLocation visible-phone">
+        <span class="jobLocation">
+            $loc
+        </span></span><span class="jobDate visible-phone">$date
+ </span></div></td>
+ <td class="colLocation hidden-phone"><span class="jobLocation">$loc</span></td><td class="colDate"><span class="jobDate">$date</span></td></tr>
+"@ }
+$sfLabel = { param($a, $b, $n) "<span class=""paginationLabel"" aria-label=""Results"">Results <b>$a &#8211; $b</b> of <b>$n</b></span>" }
+$sfList1 = (& $sfLabel 1 2 3) + '<table id="searchresults"><tr id="search-results-header"><th>Title</th></tr>' +
+    (& $sfRow '1400000101' 'Systems Administrator' 'Harborview, WM, US, 00001 <small class="nobr">+1 more&hellip;</small>' 'Dec 3, 2026') +
+    (& $sfRow '1400000102' 'Network &amp; Telecom Engineer' 'Brookfield, WM, US, 00002' 'Nov 29, 2026') + '</table>'
+$sfList2 = (& $sfLabel 3 3 3) + '<table>' + (& $sfRow '1400000103' 'Line Worker' 'Northport, EA, 00003' '03.12.2026') + '</table>'
+$sfPage = @'
+<div class="jobDisplayShell" itemscope itemtype="http://schema.org/JobPosting"><meta itemprop="addressLocality" content="Brookfield"><meta itemprop="addressRegion" content="WM"><meta itemprop="datePosted" content="Thu Dec 03 08:00:00 UTC 2026">
+<div class="joblayouttoken"><h1><span lang="en-US" itemprop="title" data-careersite-propertyid="title">Systems Administrator
+</span></h1></div>
+<div class="joblayouttoken"><span class="joblayouttoken-label">Location: </span><span data-careersite-propertyid="location">
+ <p id="job-location"><span class="jobGeoLocation">Harborview, WM, US, 00001
+ </span><span class="jobGeoLocation">
+   <span class="jobGeoLocationPin glyphicon" aria-hidden="true"></span>Brookfield, WM, US, 00002
+ </span></p></span></div>
+<div class="joblayouttoken"><span class="joblayouttoken-label">Remote and Hybrid Work: </span> <span data-careersite-propertyid="customfield2">Hybrid (WM Based)
+</span></div>
+<div class="joblayouttoken"><span itemprop="description" data-careersite-propertyid="description"><span class="jobdescription"><p>Run <span>Intune</span> &amp; Entra ID.</p><p>Pay range: $94,300.00 - $156,900.00</p></span></span></div>
+<div class="applylink pull-right"><a>Apply now</a></div></div><div id="footer">Footer text</div>
+'@
+$sfMap = '<urlset><url><loc>https://jobs.energy.example.com/job/Harborview-Systems-Administrator-WM-00001/1400000101/</loc></url>' +
+    '<url><loc>https://jobs.energy.example.com/job/Harborview-Systems-Administrator-WM-00001/1400000101/</loc></url>' +
+    '<url><loc>https://jobs.energy.example.com/job/Gone/1400000109/</loc></url><url><loc>https://jobs.energy.example.com/go/IT/77/</loc></url>' +
+    '<url><loc>https://elsewhere.example.com/job/Other/1400000110/</loc></url></urlset>'
+$sfItem = { param($id, $title, $loc, $text, $path = '/job/Harborview-x') "<item><title>$title ($loc)</title><description><![CDATA[$text]]></description><link>https://jobs.energy.example.com$path/$id/</link><g:id>$id</g:id><g:location>$loc</g:location></item>" }
+$sfFeed = '<?xml version="1.0"?><rss version="2.0"><channel><title>Jobs</title>' +
+    (& $sfItem '1400000101' 'Systems Administrator' 'Harborview, WM, US, 00001' '&lt;p&gt;Run Intune &amp;amp; Entra ID.&lt;/p&gt;&lt;p&gt;Pay range: $94,300.00 - $156,900.00&lt;/p&gt;') +
+    (& $sfItem '1400000101' 'Systems Administrator' 'Harborview, WM, US, 00001' 'again') +
+    (& $sfItem '1400000104' 'Network &amp; Telecom Engineer (Nights)' 'Brookfield, WM, US' 'Uses the &lt;link&gt; tag.' '/ExampleGas/job/Brookfield-R&amp;D') +
+    ((& $sfItem '1400000110' 'Other' 'Harborview, WM, US' 'x') -replace 'jobs\.energy', 'elsewhere') + '</channel></rss>'
+
+Check 'SF base cut to the host'        (Get-SuccessFactorsBase @{ BaseUrl = ' https://Jobs.Energy.example.com/search/?q=x ' }) 'https://jobs.energy.example.com'
+$sfBad = try { Get-SuccessFactorsBase @{ BaseUrl = 'http://jobs.energy.example.com' }; 'accepted' } catch { 'refused' }
+Check 'SF base must be https'          $sfBad 'refused'
+$sfNone = try { Get-SuccessFactorsBase @{ Company = 'x' }; 'accepted' } catch { 'refused' }
+Check 'SF missing base refused'        $sfNone 'refused'
+Check 'SF place: US city'              (ConvertTo-SuccessFactorsPlace 'Harborview, WM, US, 98005') 'Harborview, WM'
+Check 'SF place: abroad keeps country' (ConvertTo-SuccessFactorsPlace 'Northport, EA, N1 9GU') 'Northport, EA'
+Check 'SF place: country code after a region is spelled out' (ConvertTo-SuccessFactorsPlace 'Eastport, WM, CA, T6B 2T4') 'Eastport, WM, Canada'
+Check 'SF place: more places counted'  (ConvertTo-SuccessFactorsPlace 'Harborview, WM, US, 98005 +7 more') 'Harborview, WM | 7 more'
+Check 'SF place: more places pass the screen' (Test-LocationMatch (ConvertTo-SuccessFactorsPlace 'Nowhereville, ZZ, US +1 more')).Ok $true
+Check 'SF date: list form'             (ConvertTo-SuccessFactorsDate 'Dec 3, 2026') '2026-12-03'
+Check 'SF date: microdata form'        (ConvertTo-SuccessFactorsDate 'Thu Dec 03 08:00:00 UTC 2026') '2026-12-03'
+Check 'SF date: other order not guessed' (ConvertTo-SuccessFactorsDate '03/12/2026') ''
+
+$sl = ConvertFrom-SuccessFactorsList $sfList1
+Check 'SF list: rows once each'        (($sl.Jobs | ForEach-Object Title) -join ', ') 'Systems Administrator, Network & Telecom Engineer'
+Check 'SF list: total from the label'  $sl.Total 3
+Check 'SF list: place and date'        ('{0}|{1}' -f $sl.Jobs[0].Location, $sl.Jobs[0].Posted) 'Harborview, WM | 1 more|2026-12-03'
+Check 'SF list: id and path'           ('{0} {1}' -f $sl.Jobs[1].Id, $sl.Jobs[1].Path) '1400000102 /job/Harborview-Network-amp-Telecom-Engineer-WM-00001/1400000102/'
+Check 'SF list: brand in front of the path' (ConvertFrom-SuccessFactorsList ($sfList1 -replace 'href="/job/', 'href="/ExampleGas/job/')).Jobs[1].Path '/ExampleGas/job/Harborview-Network-amp-Telecom-Engineer-WM-00001/1400000102/'
+Check 'SF list: empty page'            ((ConvertFrom-SuccessFactorsList '').Jobs.Count) 0
+
+$sp = ConvertFrom-SuccessFactorsPage $sfPage
+Check 'SF page: title and date'        ('{0}|{1}' -f $sp.Title, $sp.Posted) 'Systems Administrator|2026-12-03'
+Check 'SF page: every place, hybrid is not remote' $sp.Location 'Harborview, WM | Brookfield, WM'
+Check 'SF page: text past inner spans, no footer' ($sp.Content -like 'Run Intune & Entra ID.*156,900.00' -and $sp.Content -notlike '*Apply now*') $true
+Check 'SF page: remote field in front' (ConvertFrom-SuccessFactorsPage ($sfPage -replace 'Hybrid \(WM Based\)', 'Remote')).Location 'Remote | Harborview, WM | Brookfield, WM'
+Check 'SF page: place from microdata'  (ConvertFrom-SuccessFactorsPage ($sfPage -replace 'class="jobGeoLocation"', 'class="x"')).Location 'Brookfield, WM'
+Check 'SF page: no text is null'       ($null -eq (ConvertFrom-SuccessFactorsPage '<span itemprop="title">A</span>')) $true
+Check 'SF sitemap: postings on the site, once each' ((Get-SuccessFactorsSitemapPath $sfMap 'https://jobs.energy.example.com') -join ' ') '/job/Harborview-Systems-Administrator-WM-00001/1400000101/ /job/Gone/1400000109/'
+
+$ff = @(ConvertFrom-SuccessFactorsFeed $sfFeed 'https://jobs.energy.example.com')
+Check 'SF feed: postings on the site, once each, place off the title' (($ff | ForEach-Object Title) -join ', ') 'Systems Administrator, Network & Telecom Engineer (Nights)'
+Check 'SF feed: place and id'          ('{0}|{1}' -f $ff[0].Location, $ff[0].Id) 'Harborview, WM|1400000101'
+Check 'SF feed: text unescaped twice'  ($ff[0].Content -like 'Run Intune & Entra ID.*156,900.00' -and $ff[0].Content -notlike '*<*') $true
+Check 'SF feed: brand path, decoded'   $ff[1].Path '/ExampleGas/job/Brookfield-R&D/1400000104/'
+Check 'SF feed: address-only sitemap is not a feed' (@(ConvertFrom-SuccessFactorsFeed $sfMap 'https://jobs.energy.example.com').Count) 0
+
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:sfCalls = @(); $script:sfMode = 'ok'
+function Invoke-Html { param([string]$Uri)
+    $script:sfCalls += $Uri
+    if ($Uri -like '*/search/*') {
+        if ($script:sfMode -eq 'down') { throw 'HTTP 500 from the fake search' }
+        if ($script:sfMode -in 'empty', 'tiles') { return '<html></html>' }
+        if ($script:sfMode -eq 'downfeed') { throw 'HTTP 500 from the fake search' }
+        if ($script:sfMode -eq 'shortfeed' -and $Uri -like '*startrow=2') { throw 'HTTP 502 from the fake search' }
+        if ($script:sfMode -eq 'shortdead' -and $Uri -like '*startrow=2') { throw 'HTTP 502 from the fake search' }
+        if ($Uri -like '*startrow=0') { if ($script:sfMode -eq 'nolabel') { return ($sfList1 -replace 'paginationLabel', 'x') } else { return $sfList1 } }
+        if ($script:sfMode -eq 'short') { throw 'HTTP 502 from the fake search' }
+        if ($Uri -like '*startrow=2') { return ($sfList2 -replace $(if ($script:sfMode -eq 'nolabel') { 'paginationLabel' } else { '^$' }), 'x') }
+        return '<html></html>'
+    }
+    if ($Uri -like '*/sitemap.xml' -and $script:sfMode -eq 'shortdead') { throw 'HTTP 503 from the fake sitemap' }
+    if ($Uri -like '*/sitemap.xml' -and $script:sfMode -in 'tiles', 'downfeed', 'shortfeed') { return $sfFeed }
+    if ($Uri -like '*/1400000104/') { return '<html>built in the browser</html>' }
+    if ($Uri -like '*/sitemap.xml') { if ($script:sfMode -eq 'empty') { return '<urlset></urlset>' } else { return $sfMap } }
+    if ($Uri -like '*/1400000101/') { return $sfPage }
+    throw "HTTP 404 from the fake page $Uri"
+}
+$script:Throttle = 0
+$sfSrc = @{ Company = 'Example Energy'; BaseUrl = 'https://jobs.energy.example.com' }
+$sf = @(Get-SuccessFactorsJobs $sfSrc)
+Check 'SF: both pages read'            $sf.Count 3
+Check 'SF: pages asked for by row'     (($script:sfCalls | ForEach-Object { $_ -replace '^.*startrow=', '' }) -join ',') '0,2'
+Check 'SF: key and link'               ('{0} {1}' -f $sf[0].Key, $sf[0].Url) 'SuccessFactors|1400000101 https://jobs.energy.example.com/job/Harborview-Systems-Administrator-WM-00001/1400000101/'
+Check 'SF: unread date left blank'     $sf[2].Posted ''
+Check 'SF: counts match, no warning'   (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
+Add-SuccessFactorsDetail $sf[0]
+Check 'SF detail: places replace the count' $sf[0].Location 'Harborview, WM | Brookfield, WM'
+Check 'SF detail: pay from the text'   $sf[0].Pay '$94,300.00 - $156,900.00'
+Add-SuccessFactorsDetail $sf[1]
+Check 'SF detail: failure is a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN]*detail fetch failed for Example Energy / Network*' }).Count) 1
+Check 'SF detail: failure keeps row'   $sf[1].Location 'Brookfield, WM'
+
+$script:sfMode = 'nolabel'; $script:testLog = @()
+Check 'SF: no total, reads until a page adds nothing' (@(Get-SuccessFactorsJobs $sfSrc).Count) 3
+$script:sfMode = 'short'; $script:testLog = @()
+Check 'SF: later page fails, rows kept' (@(Get-SuccessFactorsJobs $sfSrc).Count) 2
+Check 'SF: later page failure warned'  (@($script:testLog | Where-Object { $_ -like '[[]WARN]*from row 2 failed*keeping the 2 postings*' }).Count) 1
+$script:sfMode = 'down'; $script:testLog = @()
+$sfF = @(Get-SuccessFactorsJobs $sfSrc)
+Check 'SF failover: posting from its page' ('{0}|{1}|{2}' -f $sfF.Count, $sfF[0].Title, ($sfF[0].Content -like 'Run Intune*')) '1|Systems Administrator|True'
+Check 'SF failover: warned, with the page that did not load' (@($script:testLog | Where-Object { $_ -like '[[]WARN]*search failed (HTTP 500*' -or $_ -like '[[]WARN]*/job/Gone/1400000109/ did not load*' }).Count) 2
+$script:sfMode = 'empty'; $script:testLog = @()
+Check 'SF: empty site is no postings'  (@(Get-SuccessFactorsJobs $sfSrc).Count) 0
+Check 'SF: empty site is a warning'    (@($script:testLog | Where-Object { $_ -like '[[]WARN]*check BaseUrl*' }).Count) 1
+$script:sfMode = 'tiles'; $script:testLog = @(); $script:sfCalls = @()
+$sfT = @(Get-SuccessFactorsJobs $sfSrc)
+Check 'SF feed: read when the search page has no rows, two requests' ('{0}|{1}' -f $sfT.Count, $script:sfCalls.Count) '2|2'
+Check 'SF feed: another layout is not a warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
+Check 'SF feed: link and pay'          ('{0} {1}' -f $sfT[0].Url, $sfT[0].Pay) 'https://jobs.energy.example.com/job/Harborview-x/1400000101/ $94,300.00 - $156,900.00'
+Add-SuccessFactorsDetail $sfT[0]
+Check 'SF feed: page adds the date and other places' ('{0}|{1}' -f $sfT[0].Posted, $sfT[0].Location) '2026-12-03|Harborview, WM | Brookfield, WM'
+Add-SuccessFactorsDetail $sfT[1]
+Check 'SF feed: unreadable page keeps the feed text' ('{0}|{1}' -f $sfT[1].Content, $sfT[1].Location) 'Uses the tag.|Brookfield, WM'
+$script:sfMode = 'downfeed'; $script:testLog = @()
+Check 'SF feed: stands in for a failed search' (@(Get-SuccessFactorsJobs $sfSrc).Count) 2
+Check 'SF feed: failed search is a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN]*HTTP 500*job feed*' }).Count) 1
+$script:sfMode = 'shortfeed'; $script:testLog = @()
+Check 'SF feed: fills in after a later page fails' ((@(Get-SuccessFactorsJobs $sfSrc) | ForEach-Object ReqId) -join ',') '1400000101,1400000102,1400000104'
+$script:sfMode = 'shortdead'; $script:testLog = @()
+Check 'SF: later page and sitemap both fail, rows kept' (@(Get-SuccessFactorsJobs $sfSrc).Count) 2
+Remove-Item Function:\Invoke-Html, Function:\Write-Log
+
 # ---- POSTED DATES, added 1.17.3 ----------------------------------------------
 # PowerShell 7 turns ISO timestamps into DateTime while parsing JSON, and a
 # DateTime in a string prints in US format with a time. ADP, Greenhouse and
@@ -2087,7 +2248,7 @@ $needs = @{
     Greenhouse = @('Token'); Lever = @('Token'); Workday = @('WdHost', 'Tenant', 'Site'); iCIMS = @('BaseUrl')
     UltiPro = @('Tenant', 'BoardId'); ADP = @('Cid', 'CcId'); Dayforce = @('Namespace'); Microsoft = @('Queries')
     Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board'); Ashby = @('Board')
-    Jobvite = @('Board')
+    Jobvite = @('Board'); SuccessFactors = @('BaseUrl')
 }
 $badSrc = @()
 foreach ($s in @($Config.Sources)) {
@@ -2111,6 +2272,9 @@ foreach ($s in @($Config.Sources)) {
     }
     if ([string]$s.Provider -eq 'Jobvite') {
         try { $null = Get-JobviteBoard $s } catch { $badSrc += "$($s.Company) (Jobvite): $($_.Exception.Message)" }
+    }
+    if ([string]$s.Provider -eq 'SuccessFactors') {
+        try { $null = Get-SuccessFactorsBase $s } catch { $badSrc += "$($s.Company) (SuccessFactors): $($_.Exception.Message)" }
     }
 }
 Check 'every source has its keys'  ($badSrc -join '; ')  ''
@@ -2177,6 +2341,12 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'Jobvite older careers path' (& $u 'https://jobs.jobvite.com/careers/examplelaw/jobs') "@{ Provider='Jobvite'; Board='examplelaw' }"
     Check 'Jobvite bare careers path'  (& $u 'https://jobs.jobvite.com/careers') 'none'
     Check 'Jobvite app host is not a board' (& $u 'https://app.jobvite.com/CompanyJobs/Careers.aspx?c=x') 'none'
+    Check 'SuccessFactors posting'     (& $u 'https://Jobs.energy.example.com/job/Harborview-Systems-Administrator-WM-00001/1400000101/?utm=x') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
+    Check 'SuccessFactors search page' (& $u 'https://jobs.energy.example.com/search/?q=&sortColumn=referencedate&startrow=25') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
+    Check 'plain search page is not SuccessFactors' (& $u 'https://www.example.com/search/?q=jobs') 'none'
+    Check 'SuccessFactors posting under a brand' (& $u 'https://jobs.energy.example.com/ExampleGas/job/Harborview-Analyst-WM/1400000101/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
+    Check 'SuccessFactors posting, newer number' (& $u 'https://jobs.energy.example.com/job/Systems-Administrator/174697-en_GB/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
+    Check 'short job number is not SuccessFactors'  (& $u 'https://www.example.com/job/systems-administrator/1234') 'none'
     Check 'Ashby api path not a board' (& $u 'https://jobs.ashbyhq.com/api/non-user-graphql') 'none'
     Check 'SmartRecruiters app path is not a board' (& $u 'https://jobs.smartrecruiters.com/oneclick-ui/company/x/job/1') 'none'
     Check 'unknown site'           (& $u 'https://www.example.com/careers')                                'none'
@@ -2199,6 +2369,7 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'key: SmartRecruiters board' (Get-SourceKey @{ Provider='SmartRecruiters'; Board='ExampleOutfitters1' }) 'smartrecruiters|exampleoutfitters1'
     Check 'key: Ashby board'           (Get-SourceKey @{ Provider='Ashby'; Board='ExampleOutfitters' }) 'ashby|exampleoutfitters'
     Check 'key: Jobvite board'         (Get-SourceKey @{ Provider='Jobvite'; Board='ExampleLaw' }) 'jobvite|examplelaw'
+    Check 'key: SuccessFactors site'   (Get-SourceKey @{ Provider='SuccessFactors'; BaseUrl='https://Jobs.energy.example.com/' }) 'successfactors|https://jobs.energy.example.com'
     Check 'key: ADP MyJobs site'       (Get-SourceKey @{ Provider='ADP'; MyJobs='ExampleCareers' }) 'adp|myjobs|examplecareers'
     Check 'key: ADP WorkforceNow cid'  (Get-SourceKey @{ Provider='ADP'; Cid='00000000-0000-0000-0000-00000000000A'; CcId='19000101_000001' }) 'adp|00000000-0000-0000-0000-00000000000a'
     Check 'name from Rippling board'   (Get-NameFromSource @{ Provider='Rippling'; Board='example-robotics' }) 'example-robotics'
@@ -2428,6 +2599,12 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     $a = Find-AtsReference '<a href="https://jobs.jobvite.com/exampleclinic/jobs">Jobs</a>' 'https://x.example.org/careers'
     Check 'ATS: Jobvite link'           ('{0} {1} {2}' -f $a.Kind, $a.Ats, $a.Src.Board) 'supported Jobvite exampleclinic'
     $a = Find-AtsReference '<a href="https://app.jobvite.com/CompanyJobs/Careers.aspx?c=x">Jobs</a>' 'https://x.example.org/careers'
+    $b = Find-AtsReference '<link rel="stylesheet" href="//rmkcdn.successfactors.com/0a1b2c3d/x.css" />' 'https://jobs.energy.example.com/content/About/?locale=en_US'
+    Check 'ATS: SuccessFactors career site' ('{0} {1} {2}' -f $b.Kind, $b.Ats, $b.Src.BaseUrl) 'supported SuccessFactors https://jobs.energy.example.com'
+    $b = Find-AtsReference '<a href="https://career4.successfactors.com/career?company=x">Jobs</a>' 'https://x.example.org/careers'
+    Check 'ATS: SuccessFactors sign-in link' $b.Kind 'unsupported'
+    $b = Find-AtsReference '<a href="https://career50.sapsf.com/career?company=x">Jobs</a>' 'https://x.example.org/careers'
+    Check 'ATS: SuccessFactors sapsf link' ($null -ne $b -and $b.Ats -like 'SuccessFactors*') $true
     Check 'ATS: Jobvite link with no board' ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Jobvite (no board name in the link)'
     $a = Find-AtsReference '<a href="https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=EXAMPLE">Apply</a>' 'https://x.example.org/careers'
     Check 'ATS: unsupported named'      ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Paycom'
@@ -2470,6 +2647,69 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     Check 'unsupported list has names'  ((Get-UnsupportedAtsHost).Contains('Paycom')) $true
 } else {
     Check 'finder needs the scout and the employer script' $false $true
+}
+
+# ---- SCOUT RUN END TO END, added 1.20.0 -------------------------------------
+# The checks above call the scout's functions one at a time. The first live
+# SuccessFactors probe failed all the same, because the script itself had not
+# loaded the robots parser. These run the real script with the web cmdlet faked.
+Write-Host "`n-- SCOUT: the whole script, against a fake SuccessFactors site --"
+if (Test-Path -LiteralPath $scoutPath) {
+    # The suite's own copies would hide a function the script forgot to load.
+    # This is the last section, so nothing after it needs them.
+    foreach ($fn in 'Test-RobotsAllowed', 'Get-EmployerNameKey') {
+        if (Test-Path "Function:\$fn") { Remove-Item "Function:\$fn" }
+    }
+    # Held in one table: $script: inside the fake would mean the scout's own scope.
+    $e2e = @{ Robots = "User-agent: *`nDisallow: /talentcommunity/"; Calls = @(); Feed = $false }
+    function Invoke-WebRequest {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+            Justification = 'Test stand-in for the web cmdlet, so the scout runs with no network.')]
+        param($Uri, $UserAgent, [switch]$UseBasicParsing, $TimeoutSec, $MaximumRedirection, $OperationTimeoutSeconds)
+        $null = $UserAgent, $UseBasicParsing, $TimeoutSec, $MaximumRedirection, $OperationTimeoutSeconds
+        $e2e.Calls += [string]$Uri
+        $body = switch -Wildcard ([string]$Uri) {
+            '*/robots.txt' { $e2e.Robots }
+            '*/search/*'   { if ($e2e.Feed) { '<html></html>' } else { $sfList1 } }
+            '*/sitemap.xml' { $sfFeed }
+            '*/careers'    { '<link rel="stylesheet" href="//rmkcdn.successfactors.com/0a1b2c3d/x.css" /><p>Careers at Example Energy</p>' }
+            default        { throw "HTTP 404 from the fake site $Uri" }
+        }
+        [pscustomobject]@{ Content = $body; BaseResponse = $null }
+    }
+    $e2eDir = Join-Path ([IO.Path]::GetTempPath()) ('jobsweep-scout-' + [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $e2eDir
+    $e2eProfile = @((Join-Path (Split-Path -Parent $SweepScript) 'JobSweep.targeting.example.psd1'), (Join-Path $e2eDir 'sources.psd1'))
+    try {
+        "@{ LocationInclude = @('Harborview'); Sources = @(@{ Provider='Lever'; Company='Example Fintech'; Token='example-fintech' }) }" | Set-Content -LiteralPath $e2eProfile[1]
+        $e2eRun = {
+            param([hashtable]$With)
+            $o = Join-Path $e2eDir 'out.json'
+            & $scoutPath @With -ProfilePath $e2eProfile -ThrottleMs 0 -OutFile $o 6>$null
+            $j = Get-Content -LiteralPath $o -Raw | ConvertFrom-Json
+            return @($j)[0]
+        }
+        $e = & $e2eRun @{ Url = 'https://jobs.energy.example.com/search/?q=&sortColumn=referencedate' }
+        Check 'scout run: board answers'      ('{0}|{1}|{2}' -f $e.Status, $e.Provider, $e.Postings) 'new|SuccessFactors|3'
+        Check 'scout run: robots.txt first'   $e2e.Calls[0] 'https://jobs.energy.example.com/robots.txt'
+        Check 'scout run: paste-ready line'   $e.Entry "@{ Provider='SuccessFactors'; Company='jobs.energy.example.com'; BaseUrl='https://jobs.energy.example.com' }"
+        $e2e.Feed = $true
+        $e = & $e2eRun @{ Url = 'https://jobs.energy.example.com/search/?q=&sortColumn=referencedate' }
+        Check 'scout run: job feed when there are no rows' ('{0}|{1}' -f $e.Status, $e.Postings) 'new|4'
+        $e2e.Feed = $false
+        $e2e.Robots = "User-agent: *`nDisallow: /search/"; $e2e.Calls = @()
+        $e = & $e2eRun @{ Url = 'https://jobs.energy.example.com/search/?q=&sortColumn=referencedate' }
+        Check 'scout run: blocked by robots'  ('{0}|{1}' -f $e.Status, $e.Note) 'no answer|no answer: blocked by robots'
+        Check 'scout run: blocked page not requested' (@($e2e.Calls | Where-Object { $_ -like '*/search/*' }).Count) 0
+        $e2e.Robots = ''
+        $csv = Join-Path $e2eDir 'employers.csv'
+        "company,website,careers_url,city`nExample Energy,,https://jobs.energy.example.com/careers,Harborview" | Set-Content -LiteralPath $csv
+        $e = & $e2eRun @{ EmployerCsv = $csv }
+        Check 'finder run: site known by its page' ('{0}|{1}' -f $e.Status, $e.Entry) "new|@{ Provider='SuccessFactors'; Company='Example Energy'; BaseUrl='https://jobs.energy.example.com' }"
+    } finally {
+        Remove-Item -LiteralPath $e2eDir -Recurse -Force
+        Remove-Item Function:\Invoke-WebRequest
+    }
 }
 
 } catch {

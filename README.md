@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1069 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1140 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -209,7 +209,7 @@ one.
 ## Supported providers
 
 Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP (WorkforceNow and MyJobs), Dayforce, Rippling,
-Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
+Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), SAP SuccessFactors (career sites on the employer's own address), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
 tenant or board ID for each.
 
 ## Finding new sources
@@ -242,6 +242,10 @@ name is in the path (`careers.smartrecruiters.com/<Board>` or
 name. An Ashby board or posting URL (`jobs.ashbyhq.com/<Board>/<id>`) gives
 `Board='<name>'` too, and the scout checks that the board answers. So does a
 Jobvite URL (`jobs.jobvite.com/<Board>/jobs` or `/<Board>/job/<id>`).
+A SuccessFactors career site is on the employer's own address, so give the URL of
+a posting (`https://jobs.<employer>.com/job/<title>/<number>/`) or of a search
+page there; the scout turns it into `BaseUrl`. The careers-page finder knows such
+a site by the files it loads.
 The older Dayforce form, `usNN.dayforcehcm.com/CandidatePortal/<lang>/<namespace>`,
 is read as the same board on `jobs.dayforcehcm.com`.
 
@@ -364,7 +368,7 @@ summary still prints.
 
 ```text
 ########################################################################
-##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2138  Fail 0  Skip 0
+##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2280  Fail 0  Skip 0
 ########################################################################
 Target:  .\Invoke-JobSweep.ps1
 Run:     2026-11-19 09:15
@@ -372,11 +376,11 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1069    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1069    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1140    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1140    0       0 PASS
 
 ########################################################################
-##  RESULT: PASS  (Pass 2138  Fail 0  Skip 0)
+##  RESULT: PASS  (Pass 2280  Fail 0  Skip 0)
 ########################################################################
 ```
 
@@ -415,6 +419,28 @@ decide what ships.
 
 ## Changelog
 
+- **1.20.0** (2026-12-25): a SuccessFactors provider.
+  - SAP SuccessFactors career sites on the employer's own address are read from
+    their search pages, and the postings read are checked against the total the
+    site states. Profile key: `BaseUrl`.
+  - A posting listed as "+1 more" place is kept until its own page names every
+    place. That page also gives the full text.
+  - Career sites with the platform's tile layout, or whose search page is built in
+    the browser, are read from the site's own job feed (`/sitemap.xml`) in one
+    request. The feed names one place per posting and no date, so each survivor's
+    own page is still read for those. Where that page is built in the browser too,
+    the date stays blank and only the first place is known.
+  - If the search page fails, the feed fills in the rest, with a warning. Where
+    `/sitemap.xml` only lists addresses, the posting pages are read instead.
+  - A country code after a region is spelled out, so a posting in Canada ("CA")
+    isn't read as California.
+  - `Find-JobSweepSources.ps1` reads posting and search URLs, checks the site's
+    robots.txt and probes it; the careers-page finder reports such a site as
+    supported. A `careerN.successfactors.com` or `careerN.sapsf.com` sign-in link is
+    still unsupported, because it doesn't name the career site.
+  - The regression suite now also runs the whole scout script against a fake
+    site, not only its functions one by one.
+  - 71 new regression cases (1140).
 - **1.19.0** (2026-12-25): a Jobvite provider.
   - Jobvite boards (`jobs.jobvite.com/<Board>`) are read from the board's public
     search pages, following its Next link, and the postings read are checked

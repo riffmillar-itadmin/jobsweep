@@ -203,6 +203,7 @@ Discovery = @{
 #   SmartRecruiters careers.smartrecruiters.com/<Board>  -- Board is in the URL, case and all
 #   Ashby       jobs.ashbyhq.com/<Board>                -- Board is in the URL
 #   Jobvite     jobs.jobvite.com/<Board>/jobs           -- Board is in the URL
+#   SuccessFactors BaseUrl is the employer's own career site, https://jobs.<employer>.com
 #
 # Start with five or six employers you would actually work for, confirm the
 # sweep returns their postings, then grow the list.
@@ -264,6 +265,12 @@ Sources = @(
     # Board is the first part of the path on jobs.jobvite.com/<Board>/job/<id>. An
     # employer may also have an internal board (<name>-internal): use the public one.
     @{ Provider='Jobvite'; Company='Example Law Group'; Board='examplelaw' }
+
+    # ---- SuccessFactors (SAP): the employer's own career site, <BaseUrl>/search/
+    # Postings there look like <BaseUrl>/job/<City-Title-ST-zip>/<long number>/. A
+    # careerN.successfactors.com link is the sign-in side, not the career site.
+    # On sites that build their list in the browser, the job feed is read instead.
+    @{ Provider='SuccessFactors'; Company='Example Energy'; BaseUrl='https://jobs.energy.example.com' }
 )
 
 }

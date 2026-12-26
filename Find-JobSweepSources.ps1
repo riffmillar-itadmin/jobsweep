@@ -10,7 +10,8 @@
 
       1. works out the provider and its keys from a careers URL
          (Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP WorkforceNow and MyJobs, Dayforce,
-         Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby, Jobvite)
+         Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby, Jobvite,
+         SuccessFactors)
       2. or, given only a company name, guesses the slug and probes the providers
          that can be probed by name (Greenhouse, Lever, Dayforce, Rippling)
       3. checks that the board answers, counts its postings, and counts the titles
@@ -232,6 +233,13 @@ function ConvertFrom-CareersUrl {
     if ($m.Success -and $m.Groups[1].Value.ToLower() -notin @('careers', 'support', 'api', 'static', '__assets__')) {
         return @{ Provider = 'Jobvite'; Board = $m.Groups[1].Value }
     }
+
+    # SuccessFactors (1.20.0): the career site is on the employer's own address, so
+    # only its path tells: a posting at /job/<slug>/<long id>/, with a brand in front
+    # or a newer <id>-<locale> on some sites, or a search page with the platform's
+    # own query names. Kept last, after every named host.
+    $m = [regex]::Match($u, '(?i)^https?://([a-z0-9.-]+\.[a-z]{2,})/(?:(?:[\w-]+/)?job/[^/?#]+/(?:\d{8,}|\d{4,}-[a-z]{2}_[a-z]{2})/?(?:[?#]|$)|search/?\?[^#]*\b(?:startrow|sortColumn|optionsFacetsDD_\w+|createNewAlert)=)')
+    if ($m.Success) { return @{ Provider = 'SuccessFactors'; BaseUrl = ('https://' + $m.Groups[1].Value.ToLower()) } }
     return $null
 }
 
@@ -276,6 +284,7 @@ function Get-SourceKey {
         'SmartRecruiters' { return 'smartrecruiters|' + (& $g 'Board') }
         'Ashby'      { return 'ashby|' + (& $g 'Board') }
         'Jobvite'    { return 'jobvite|' + (& $g 'Board') }
+        'SuccessFactors' { return 'successfactors|' + (& $g 'BaseUrl') }
         default      { return ([string]$Src.Provider).ToLower() + '|' + (& $g 'Company') }
     }
 }
@@ -319,7 +328,7 @@ function Get-UnsupportedAtsHost {
         'Paycom'           = 'paycomonline\.(net|com)'
         'Taleo'            = 'taleo\.net'
         'Oracle Cloud HCM' = 'oraclecloud\.com/hcmUI'
-        'SuccessFactors'   = 'successfactors\.(com|eu)|jobs\.sap\.com'
+        'SuccessFactors (career site address not in the link)' = 'successfactors\.(com|eu)|\bsapsf\.(com|eu)|jobs\.sap\.com'
         'BrassRing'        = 'brassring\.com'
         'BambooHR'         = 'bamboohr\.com/(careers|jobs)'
         'JazzHR'           = 'applytojob\.com|jazzhr\.com'
@@ -398,6 +407,11 @@ function Find-AtsReference {
         if (-not $c) { continue }
         $src = ConvertFrom-CareersUrl $c
         if ($src) { return @{ Kind = 'supported'; Ats = [string]$src.Provider; Src = $src; Url = $c } }
+    }
+    # A SuccessFactors career site loads its style from the platform's own file
+    # host, so the page is the site and its address is the BaseUrl (1.20.0).
+    if ([string]$Html -match '(?i)\brmkcdn\.successfactors\.com/' -and $PageUrl -match '^(?i)https?://([a-z0-9.-]+\.[a-z]{2,})(?:[/?#]|$)') {
+        return @{ Kind = 'supported'; Ats = 'SuccessFactors'; Src = @{ Provider = 'SuccessFactors'; BaseUrl = ('https://' + $Matches[1].ToLower()) }; Url = $PageUrl }
     }
     $un = Get-UnsupportedAtsHost
     foreach ($k in $un.Keys) {
@@ -600,6 +614,32 @@ function Invoke-SourceProbe {
                     if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first page only' }
                 }
             }
+            'SuccessFactors' {
+                # The first search page, as the collector reads it. The site is the
+                # employer's own host, so its robots.txt is checked first.
+                $c = Invoke-PageRequest "$($Src.BaseUrl)/search/?q=&sortColumn=referencedate&sortDirection=desc&startrow=0"
+                if (-not $c.Ok) { $r.Note = "no answer: $($c.Note)" }
+                else {
+                    $titles = @([regex]::Matches($c.Html, '(?is)<tr\b[^>]*\bdata-row\b[^>]*>.*?<a\b[^>]*\bhref="/(?:[\w-]+/)?job/[^"]+"[^>]*>(.*?)</a>') | ForEach-Object { ([Net.WebUtility]::HtmlDecode(($_.Groups[1].Value -replace '<[^>]+>', ''))).Trim() })
+                    $qty = 0
+                    $l = [regex]::Match($c.Html, '(?is)\bpaginationLabel\b[^>]*>(.*?)</span>')
+                    if ($l.Success) {
+                        $n = @([regex]::Matches(($l.Groups[1].Value -replace '<[^>]+>', ' '), '\d[\d,.]*'))
+                        if ($n.Count -ge 3) { $qty = [int]($n[-1].Value -replace '[,.]', '') }
+                    }
+                    if ($titles.Count -eq 0) {
+                        # Other layouts have no rows here; the collector reads their job feed.
+                        $f = Invoke-PageRequest "$($Src.BaseUrl)/sitemap.xml"
+                        $titles = @([regex]::Matches($f.Html, '(?s)<item>\s*<title>(.*?)</title>') | ForEach-Object { ([Net.WebUtility]::HtmlDecode($_.Groups[1].Value)).Trim() })
+                        if ($titles.Count -gt 0) { $qty = $titles.Count }
+                    }
+                    if ($titles.Count -eq 0) { $r.Note = 'no posting rows on the search page and no job feed (not a SuccessFactors career site, or nothing open)' }
+                    else {
+                        $r.Answered = $true; $r.Postings = [math]::Max($qty, $titles.Count); $r.Titles = $titles
+                        if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first page only' }
+                    }
+                }
+            }
             default { $r.Note = "not probed: run Invoke-JobSweep.ps1 -Source $($Src.Provider) -DryRun with the entry added" }
         }
     }
@@ -745,16 +785,17 @@ $pieces += @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Langu
 $script:ScoutAgent = "JobSweep/$JobSweepVersion source scout (+https://github.com/riffmillar-itadmin/jobsweep)"
 $script:ScoutThrottleMs = [Math]::Max(0, $ThrottleMs)
 $script:RobotsCache = @{}
-if ($EmployerCsv) {
-    # The robots parser and the employer name key are shared with the employer list.
-    $empScript = Join-Path $PSScriptRoot 'Find-JobSweepEmployers.ps1'
-    if (-not (Test-Path -LiteralPath $empScript)) { throw "Find-JobSweepEmployers.ps1 not found beside the scout: $empScript" }
+# The robots parser and the employer name key are shared with the employer list.
+# -EmployerCsv needs both; a SuccessFactors probe needs the robots parser (1.20.0),
+# so they load whenever the script is there.
+$empScript = Join-Path $PSScriptRoot 'Find-JobSweepEmployers.ps1'
+if (Test-Path -LiteralPath $empScript) {
     $eAst = [System.Management.Automation.Language.Parser]::ParseFile($empScript, [ref]$null, [ref]$null)
     $eFns = @($eAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
                                $n.Name -in @('Test-RobotsAllowed', 'Get-EmployerNameKey') }, $true))
     if ($eFns.Count -ne 2) { throw "Could not read Test-RobotsAllowed and Get-EmployerNameKey from $empScript" }
     . ([scriptblock]::Create((@($eFns | ForEach-Object { $_.Extent.Text }) -join "`n`n")))
-}
+} elseif ($EmployerCsv) { throw "Find-JobSweepEmployers.ps1 not found beside the scout: $empScript" }
 
 if (-not $ProfilePath) {
     $dir = Split-Path -Parent $SweepScript
@@ -793,7 +834,7 @@ if ($EmployerCsv) {
         }
         $f = Resolve-EmployerCareer -Company $name -Website (& $col $e 'website') -CareersUrl (& $col $e 'careers_url') -City (& $col $e 'city')
         if ($f.Ats -and $f.Ats.Kind -eq 'supported') {
-            $work += @{ Company = $name; Url = $f.Ats.Url }
+            $work += @{ Company = $name; Url = $f.Ats.Url; Src = $f.Ats.Src }
             continue
         }
         $where = @($f.CareersUrl, $f.Website) | Where-Object { $_ } | Select-Object -First 1
@@ -810,7 +851,9 @@ $seen = @{}
 $results = foreach ($w in $work) {
     $tries = @()
     if ($w.Url) {
-        $src = ConvertFrom-CareersUrl $w.Url
+        # The finder knows a SuccessFactors site by its page, not its address, so what
+        # it found is used as is.
+        $src = if ($w.ContainsKey('Src') -and $w.Src) { $w.Src } else { ConvertFrom-CareersUrl $w.Url }
         if (-not $src) {
             [pscustomobject][ordered]@{ Input = $w.Url; Company = $(if ($w.Company) { $w.Company } else { $w.Url }); Provider = '-'; Status = 'unrecognised URL'; Postings = '-'; TitleMatches = '-'; Note = 'not a provider the collector reads'; Entry = '' }
             continue
