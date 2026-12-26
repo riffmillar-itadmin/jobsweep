@@ -37,7 +37,7 @@
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
     UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters,
-    Ashby or Jobvite. Omit for all.
+    Ashby, Jobvite or SuccessFactors. Omit for all.
 
 .PARAMETER DryRun
     Fetch, screen and report, but do NOT update the seen-state file. Safe to re-run.
@@ -236,6 +236,10 @@
     1.19.0 (2026-12-25): Jobvite provider (jobs.jobvite.com/<Board>), read from the
     board's search pages, with date, places, pay and text from each survivor's own
     page; the scout and finder recognise Jobvite URLs.
+    1.20.0 (2026-12-25): SuccessFactors provider for an SAP SuccessFactors career
+    site on the employer's own address (BaseUrl), read from its search pages, or
+    from its job feed where those have no rows to read, with the posting pages as
+    failover; the scout and finder recognise it.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -246,7 +250,7 @@ param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
     # profile, else the folder this script lives in.
     [string] $OutputRoot,
-    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite')]
+    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors')]
     [string] $Source,
     [switch] $DryRun,
     [switch] $SkipDetail,
@@ -268,7 +272,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.19.0'
+$JobSweepVersion = '1.20.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -3626,6 +3630,288 @@ function Add-JobviteDetail {
     Start-Sleep -Milliseconds $script:Throttle
 }
 
+# ---- SuccessFactors ---------------------------------------------------------
+# An SAP SuccessFactors career site on the employer's own address, such as
+# https://jobs.example.com, added 1.20.0. BaseUrl names it, because the address
+# belongs to the employer. The site builds /search/ on the server: 25 rows to a
+# page from ?startrow=N, with the title, first place and date, and a label that
+# gives the total. Each survivor's own page has every place and the full text as
+# schema.org microdata.
+#
+# These sites share one robots.txt, which closes the apply, sign-up and
+# /services/ paths; /search/, /job/ and /sitemap.xml are open.
+#
+# Other layouts show postings as tiles, or build them in the browser through
+# /services/, so their search page has no rows to read. /sitemap.xml covers both:
+# on most sites it is a feed of every open posting with its title, one place and
+# full text, in one request. It leaves out the posted date and any further places,
+# so each survivor's own page is still read.
+#
+# Failover: the same feed stands in for a search page that does not answer. Where
+# /sitemap.xml only lists addresses, each posting's page is read instead. That is
+# one request per posting, so it is slower, but the board is not lost.
+
+function Get-SuccessFactorsBase {
+    <# The career site's origin from a source's BaseUrl. A longer address, such as
+       a pasted search page, is cut back to its host. Throws on anything that is
+       not an https address, so a bad entry fails loudly. #>
+    param($Src)
+    $b = ''
+    if ($Src.ContainsKey('BaseUrl') -and $Src.BaseUrl) { $b = ([string]$Src.BaseUrl).Trim() }
+    $m = [regex]::Match($b, '^(?i)https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#]|$)')
+    if (-not $m.Success) { throw "SuccessFactors BaseUrl '$b' is not an https:// career site address" }
+    return 'https://' + $m.Groups[1].Value.ToLower()
+}
+
+function ConvertTo-SuccessFactorsPlace {
+    <# "Harborview, WM, US, 98005" as "Harborview, WM": the postal code goes, and
+       so does the country when it is the United States. "+1 more..." becomes a
+       second entry, because the location screen treats several places as unknown
+       until the posting's page names them. A country code after a region is
+       spelled out, so "Eastport, WM, CA" is not read as California. Pure. #>
+    param([string]$Text)
+    $t = ($Text -replace '\s+', ' ').Trim()
+    $more = ''
+    if ($t -match '^(.*?)\s*\+\s*(\d+)\s+more\b') { $t = $Matches[1]; $more = "$($Matches[2]) more" }
+    $w = @($t -split '\s*,\s*' | Where-Object { $_ })
+    if ($w.Count -gt 1 -and $w[-1] -match '\d') { $w = @($w[0..($w.Count - 2)]) }
+    if ($w.Count -gt 1 -and $w[-1] -match '^(?i)(US|USA|United States)$') { $w = @($w[0..($w.Count - 2)]) }
+    elseif ($w.Count -gt 2 -and $w[-1] -cmatch '^[A-Z]{2}$') {
+        try { $w[-1] = [Globalization.RegionInfo]::new($w[-1]).EnglishName }
+        catch { Write-Verbose "'$($w[-1])' is not a country code, kept as it is" }
+    }
+    return ((@(($w -join ', '), $more) | Where-Object { $_ }) -join ' | ')
+}
+
+function ConvertTo-SuccessFactorsDate {
+    <# "Dec 3, 2026", or the microdata's "Thu Dec 03 08:00:00 UTC 2026", as
+       yyyy-MM-dd; '' for any other form, so another language's day and month
+       order is never guessed at. Pure. #>
+    param([string]$Text)
+    $t = ($Text -replace '\s+', ' ').Trim()
+    if ($t -match '^[A-Za-z]{3} ([A-Za-z]{3} \d{1,2}) \d{2}:\d{2}:\d{2} \S+ (\d{4})$') { $t = "$($Matches[1]), $($Matches[2])" }
+    $d = [datetime]::MinValue
+    if ([datetime]::TryParseExact($t, [string[]]@('MMM d, yyyy', 'MMM dd, yyyy'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) {
+        return $d.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    }
+    return ''
+}
+
+function ConvertFrom-SuccessFactorsList {
+    <# A search page reduced to @{ Jobs; Total }: Jobs is @{ Id; Title; Location;
+       Posted; Path } once per posting id, Total is the count in the page label (0
+       when there is none). A row repeats its title and place for phones, so the
+       first of each is taken. Pure. #>
+    param([string]$Html)
+    $Html = [string]$Html
+    $jobs = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($m in [regex]::Matches($Html, '(?is)<tr\b[^>]*class="[^"]*\bdata-row\b[^"]*"[^>]*>(.*?)</tr>')) {
+        $row = $m.Groups[1].Value
+        $a = [regex]::Match($row, '(?is)<a\b[^>]*\bhref="(/(?:[\w-]+/)?job/[^"]*?/(\d+)/?)"[^>]*>(.*?)</a>')
+        if (-not $a.Success -or $seen.ContainsKey($a.Groups[2].Value)) { continue }
+        $title = Convert-HtmlToText $a.Groups[3].Value
+        if ([string]::IsNullOrWhiteSpace($title)) { continue }
+        $seen[$a.Groups[2].Value] = $true
+        $loc = ''; $posted = ''
+        $l = [regex]::Match($row, '(?is)<span\b[^>]*class="jobLocation"[^>]*>(.*?)</span>')
+        if ($l.Success) { $loc = ConvertTo-SuccessFactorsPlace (Convert-HtmlToText $l.Groups[1].Value) }
+        $d = [regex]::Match($row, '(?is)<span\b[^>]*class="jobDate\b[^"]*"[^>]*>(.*?)</span>')
+        if ($d.Success) { $posted = ConvertTo-SuccessFactorsDate (Convert-HtmlToText $d.Groups[1].Value) }
+        $jobs.Add(@{ Id = $a.Groups[2].Value; Title = $title; Location = $loc; Posted = $posted; Path = [Net.WebUtility]::HtmlDecode($a.Groups[1].Value) })
+    }
+    $total = 0
+    $p = [regex]::Match($Html, '(?is)class="[^"]*\bpaginationLabel\b[^"]*"[^>]*>(.*?)</span>')
+    if ($p.Success) {
+        $n = @([regex]::Matches((Convert-HtmlToText $p.Groups[1].Value), '\d[\d,.]*') | ForEach-Object { $_.Value -replace '[,.]', '' })
+        if ($n.Count -ge 3) { $total = [int]$n[-1] }
+    }
+    return @{ Jobs = @($jobs); Total = $total }
+}
+
+function ConvertFrom-SuccessFactorsPage {
+    <# A posting page reduced to @{ Title; Content; Location; Posted } from its
+       microdata, or $null when it has no title or no text. Location is every
+       place joined with " | ". Employers name their own work-arrangement field, so
+       Remote goes in front only when a field whose label mentions remote or
+       hybrid work has a value that starts with Remote. Pure. #>
+    param([string]$Html)
+    $Html = [string]$Html
+    $t = [regex]::Match($Html, '(?is)<span\b[^>]*\bitemprop="title"[^>]*>(.*?)</span>')
+    $d = [regex]::Match($Html, '(?is)<span\b[^>]*class="[^"]*\bjobdescription\b[^"]*"[^>]*>(.*?)(?=<div\b[^>]*class="[^"]*\b(?:joblayouttoken|applylink|buttontext)\b|</aside>|<div\b[^>]*id="footer"|</body>|$)')
+    if (-not $t.Success -or -not $d.Success) { return $null }
+    $title = Convert-HtmlToText $t.Groups[1].Value
+    $text = Convert-HtmlToText $d.Groups[1].Value
+    if ([string]::IsNullOrWhiteSpace($title) -or [string]::IsNullOrWhiteSpace($text)) { return $null }
+    $locs = @()
+    foreach ($g in [regex]::Matches($Html, '(?is)<span\b[^>]*class="jobGeoLocation"[^>]*>((?:\s*<span\b[^>]*>\s*</span>)*[^<]*)</span>')) {
+        $one = ConvertTo-SuccessFactorsPlace (Convert-HtmlToText $g.Groups[1].Value)
+        if ($one -and $locs -notcontains $one) { $locs += $one }
+    }
+    if (-not $locs) {
+        $city = [regex]::Match($Html, '(?i)itemprop="addressLocality"[^>]*content="([^"]*)"').Groups[1].Value
+        $st = [regex]::Match($Html, '(?i)itemprop="addressRegion"[^>]*content="([^"]*)"').Groups[1].Value
+        $land = [regex]::Match($Html, '(?i)itemprop="addressCountry"[^>]*content="([^"]*)"').Groups[1].Value
+        $one = ConvertTo-SuccessFactorsPlace ([Net.WebUtility]::HtmlDecode((@($city, $st, $land) | Where-Object { $_ }) -join ', '))
+        if ($one) { $locs += $one }
+    }
+    foreach ($f in [regex]::Matches($Html, '(?is)class="joblayouttoken-label"[^>]*>(.*?)</span>\s*<span\b[^>]*data-careersite-propertyid="[^"]*"[^>]*>(.*?)</span>')) {
+        if ((Convert-HtmlToText $f.Groups[1].Value) -match '(?i)\b(remote|hybrid)\b' -and (Convert-HtmlToText $f.Groups[2].Value) -match '^(?i)(fully\s+)?remote\b') {
+            $locs = @('Remote') + $locs; break
+        }
+    }
+    $posted = ConvertTo-SuccessFactorsDate ([regex]::Match($Html, '(?i)itemprop="datePosted"[^>]*content="([^"]*)"').Groups[1].Value)
+    return @{ Title = $title; Content = $text; Location = ($locs -join ' | '); Posted = $posted }
+}
+
+function Get-SuccessFactorsSitemapPath {
+    <# The posting paths a site's sitemap.xml names, in order, once per posting
+       id. Only addresses on the site itself count. Pure. #>
+    param([string]$Xml, [string]$Base)
+    $out = @(); $seen = @{}
+    foreach ($m in [regex]::Matches([string]$Xml, '(?i)<loc>\s*' + [regex]::Escape($Base) + '(/(?:[\w-]+/)?job/[^<\s]*?/(\d+)/?)\s*</loc>')) {
+        if ($seen.ContainsKey($m.Groups[2].Value)) { continue }
+        $seen[$m.Groups[2].Value] = $true
+        $out += [Net.WebUtility]::HtmlDecode($m.Groups[1].Value)
+    }
+    return @($out)
+}
+
+function ConvertFrom-SuccessFactorsFeed {
+    <# A site's sitemap.xml in its feed form, reduced to the same rows a search page
+       gives, plus Content; empty for a sitemap that only lists addresses. A feed
+       title ends with its place in brackets, which is taken off. Only postings on
+       the site itself count, once per id. Pure. #>
+    param([string]$Xml, [string]$Base)
+    $out = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($m in [regex]::Matches([string]$Xml, '(?s)<item>(.*?)</item>')) {
+        # The text comes out first: it is the employer's, and could hold any tag.
+        $item = $m.Groups[1].Value
+        $d = [regex]::Match($item, '(?s)<description>\s*(?:<!\[CDATA\[(.*?)\]\]>|(.*?))\s*</description>')
+        if ($d.Success) { $item = $item.Remove($d.Index, $d.Length) }
+        $l = [regex]::Match($item, '(?i)<link>\s*' + [regex]::Escape($Base) + '(/(?:[\w-]+/)?job/[^<\s]*?/(\d+)/?)\s*</link>')
+        if (-not $l.Success -or $seen.ContainsKey($l.Groups[2].Value)) { continue }
+        $title = Convert-HtmlToText ([regex]::Match($item, '(?s)<title>(.*?)</title>').Groups[1].Value)
+        $place = Convert-HtmlToText ([regex]::Match($item, '(?s)<g:location>(.*?)</g:location>').Groups[1].Value)
+        if ($place -and $title.EndsWith(" ($place)", [StringComparison]::Ordinal)) { $title = $title.Substring(0, $title.Length - $place.Length - 3).Trim() }
+        if ([string]::IsNullOrWhiteSpace($title)) { continue }
+        $seen[$l.Groups[2].Value] = $true
+        # The description is HTML, escaped once more to sit in the feed.
+        $text = Convert-HtmlToText ([Net.WebUtility]::HtmlDecode($d.Groups[1].Value + $d.Groups[2].Value))
+        $out.Add(@{ Id = $l.Groups[2].Value; Title = $title; Location = (ConvertTo-SuccessFactorsPlace $place); Posted = ''
+                    Path = [Net.WebUtility]::HtmlDecode($l.Groups[1].Value); Content = $text })
+    }
+    return @($out)
+}
+
+function Get-SuccessFactorsJobs {
+    param($Src)
+    $base = Get-SuccessFactorsBase $Src
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    $total = 0; $start = 0; $noText = 0; $answered = $false
+    $how = 'search pages'
+    try {
+        for ($page = 1; $page -le 80; $page++) {
+            if ($page -gt 1) { Start-Sleep -Milliseconds $script:Throttle }
+            $r = ConvertFrom-SuccessFactorsList (Invoke-Html "$base/search/?q=&sortColumn=referencedate&sortDirection=desc&startrow=$start")
+            $answered = $true
+            if ($r.Total -gt $total) { $total = $r.Total }
+            $gained = 0
+            foreach ($j in $r.Jobs) {
+                if ($seen.ContainsKey($j.Id)) { continue }
+                $seen[$j.Id] = $true; $j['Content'] = ''; $rows.Add($j); $gained++
+            }
+            $start += $r.Jobs.Count
+            # A page that adds nothing would only repeat itself.
+            if ($gained -eq 0 -or ($total -gt 0 -and $start -ge $total)) { break }
+        }
+        if ($rows.Count -eq 0) { throw 'the search page has no posting rows' }
+        if ($total -gt $rows.Count) {
+            Write-Log "   SuccessFactors $($Src.Company): the site says $total postings but $($rows.Count) were read" 'WARN'
+        }
+    } catch {
+        $why = $_.Exception.Message
+        $map = ''
+        try { $map = Invoke-Html "$base/sitemap.xml" }
+        catch {
+            if ($rows.Count -eq 0) { throw }
+            Write-Log "   SuccessFactors $($Src.Company): the sitemap failed too ($($_.Exception.Message))" 'WARN'
+        }
+        $feed = @(ConvertFrom-SuccessFactorsFeed $map $base)
+        if ($feed.Count -gt 0) {
+            # A search page that answers without rows is another layout, not a fault.
+            if ($rows.Count -gt 0 -or -not $answered) {
+                Write-Log "   SuccessFactors $($Src.Company): the search page from row $start failed ($why); reading the site's job feed for the rest" 'WARN'
+            }
+            $how = "job feed ($($rows.Count) from search pages)"
+            foreach ($j in $feed) {
+                if ($seen.ContainsKey($j.Id)) { continue }
+                $seen[$j.Id] = $true; $rows.Add($j)
+            }
+        } elseif ($rows.Count -gt 0) {
+            Write-Log "   SuccessFactors $($Src.Company): the search page from row $start failed ($why); keeping the $($rows.Count) postings read so far" 'WARN'
+        } else {
+            $paths = @(Get-SuccessFactorsSitemapPath $map $base)
+            $how = "sitemap and posting pages (failover), $($paths.Count) listed"
+            if ($paths.Count -eq 0) { Write-Log "   SuccessFactors $($Src.Company): no postings on the search page ($why) or in the sitemap; check BaseUrl if the employer is hiring" 'WARN' }
+            else { Write-Log "   SuccessFactors $($Src.Company): search failed ($why); reading the sitemap and posting pages instead" 'WARN' }
+            if ($paths.Count -gt 200) { Write-Log "   SuccessFactors $($Src.Company): reading the first 200 of $($paths.Count) postings" 'WARN' }
+            $failed = 0
+            foreach ($path in @($paths | Select-Object -First 200)) {
+                try {
+                    $d = ConvertFrom-SuccessFactorsPage (Invoke-Html "$base$path")
+                    if ($null -eq $d) { $noText++ }
+                    else {
+                        $rows.Add(@{ Id = [regex]::Match($path, '/(\d+)/?$').Groups[1].Value; Title = $d.Title; Location = $d.Location
+                                     Posted = $d.Posted; Path = $path; Content = $d.Content })
+                    }
+                } catch {
+                    $failed++
+                    Write-Log "   SuccessFactors $($Src.Company): posting $path did not load: $($_.Exception.Message)" 'WARN'
+                }
+                Start-Sleep -Milliseconds $script:Throttle
+            }
+            if ($failed -gt 0) { $how += ", $failed did not load" }
+        }
+    }
+    $out = @()
+    foreach ($j in $rows) {
+        $p = New-Posting -Source 'SuccessFactors' -Company $Src.Company -Title $j.Title `
+                 -Location $j.Location -Url "$base$($j.Path)" -ReqId $j.Id -Posted $j.Posted -Content $j.Content
+        $out += ($p | Add-Member -NotePropertyName DetailPath -NotePropertyValue "$base$($j.Path)" -PassThru)
+    }
+    if ($noText -gt 0) { Write-Log "   SuccessFactors $($Src.Company): skipped $noText posting page(s) with no title or text" 'WARN' }
+    Write-Log ("   SuccessFactors {0}: {1} postings -- {2}" -f $Src.Company, $out.Count, $how)
+    return $out
+}
+
+function Add-SuccessFactorsDetail {
+    <# Text and every place from the posting's own page. The places replace a list
+       row's "+1 more", so the location screen runs again after this. A posting from
+       the job feed already has its text; its page adds the date and other places. #>
+    param($Posting)
+    try {
+        $d = ConvertFrom-SuccessFactorsPage (Invoke-Html $Posting.DetailPath)
+        if ($null -eq $d -and $Posting.Content) {
+            Write-Log "   $($Posting.Company) / $($Posting.Title): its page could not be read, so the feed's text and place stand"
+        } elseif ($null -eq $d) {
+            Write-Log "  detail for $($Posting.Company) / $($Posting.Title) had no posting text in its page" 'WARN'
+        } else {
+            $Posting.Content = $d.Content
+            if ($d.Location) { $Posting.Location = $d.Location }
+            if ($d.Posted -and -not $Posting.Posted) { $Posting.Posted = $d.Posted }
+            $Posting.Pay          = Get-PayRange $d.Content
+            $Posting.Degree       = Get-DegreeFlag $Posting.Content
+            $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
+        }
+    } catch {
+        Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
+    }
+    Start-Sleep -Milliseconds $script:Throttle
+}
+
 # ============================================================================
 #  MAIN
 # ============================================================================
@@ -3746,6 +4032,7 @@ foreach ($src in $sources) {
             'SmartRecruiters' { $got = @(Get-SmartRecruitersJobs $src) }
             'Ashby'      { $got = @(Get-AshbyJobs      $src) }
             'Jobvite'    { $got = @(Get-JobviteJobs    $src) }
+            'SuccessFactors' { $got = @(Get-SuccessFactorsJobs $src) }
         }
         Write-Log "   $($got.Count) postings"
         $all += $got
@@ -3789,7 +4076,7 @@ if (-not $SkipDetail) {
     # Dayforce postings arrive with their text, so they need the detail call only
     # when that text gave no pay.
     $needDetail = @($keepers | Where-Object { $_.PSObject.Properties.Name -contains 'DetailPath' -and
-        (-not $_.Content -or ($_.Source -eq 'Dayforce' -and -not $_.Pay)) })
+        (-not $_.Content -or ($_.Source -eq 'Dayforce' -and -not $_.Pay) -or ($_.Source -eq 'SuccessFactors' -and -not $_.Posted)) })
     if ($needDetail.Count -gt 0) {
         Write-Log "Fetching detail for $($needDetail.Count) postings..." 'STEP'
         $i = 0
@@ -3808,6 +4095,7 @@ if (-not $SkipDetail) {
                 'ApplicantPro' { Add-ApplicantProDetail $p }
                 'SmartRecruiters' { Add-SmartRecruitersDetail $p }
                 'Jobvite'   { Add-JobviteDetail   $p }
+                'SuccessFactors' { Add-SuccessFactorsDetail $p }
             }
         }
     }
