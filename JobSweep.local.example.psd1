@@ -204,6 +204,7 @@ Discovery = @{
 #   Ashby       jobs.ashbyhq.com/<Board>                -- Board is in the URL
 #   Jobvite     jobs.jobvite.com/<Board>/jobs           -- Board is in the URL
 #   SuccessFactors BaseUrl is the employer's own career site, https://jobs.<employer>.com
+#   Oracle      BaseUrl is the career site's address up to and including /sites/<name>
 #
 # Start with five or six employers you would actually work for, confirm the
 # sweep returns their postings, then grow the list.
@@ -271,6 +272,12 @@ Sources = @(
     # careerN.successfactors.com link is the sign-in side, not the career site.
     # On sites that build their list in the browser, the job feed is read instead.
     @{ Provider='SuccessFactors'; Company='Example Energy'; BaseUrl='https://jobs.energy.example.com' }
+
+    # ---- Oracle Cloud HCM: a career site, up to and including /sites/<name>
+    # Either on oraclecloud.com, as here, or on the employer's own domain, such as
+    # https://careers.<employer>.com/en/sites/<name>. One employer can have several
+    # sites (students, experienced staff): use the one you would apply through.
+    @{ Provider='Oracle'; Company='Example Hospital'; BaseUrl='https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1' }
 )
 
 }

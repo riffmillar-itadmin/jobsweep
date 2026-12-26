@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1140 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1184 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -209,7 +209,7 @@ one.
 ## Supported providers
 
 Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP (WorkforceNow and MyJobs), Dayforce, Rippling,
-Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), SAP SuccessFactors (career sites on the employer's own address), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
+Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), SAP SuccessFactors (career sites on the employer's own address), Oracle Cloud HCM (career sites, through their REST API), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
 tenant or board ID for each.
 
 ## Finding new sources
@@ -246,6 +246,9 @@ A SuccessFactors career site is on the employer's own address, so give the URL o
 a posting (`https://jobs.<employer>.com/job/<title>/<number>/`) or of a search
 page there; the scout turns it into `BaseUrl`. The careers-page finder knows such
 a site by the files it loads.
+For an Oracle Cloud HCM career site, give any URL that contains `/sites/<name>/`,
+on `oraclecloud.com` or on the employer's own domain. The scout reads the site
+number from the page, because the name in the address isn't always that number.
 The older Dayforce form, `usNN.dayforcehcm.com/CandidatePortal/<lang>/<namespace>`,
 is read as the same board on `jobs.dayforcehcm.com`.
 
@@ -368,7 +371,7 @@ summary still prints.
 
 ```text
 ########################################################################
-##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2280  Fail 0  Skip 0
+##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2368  Fail 0  Skip 0
 ########################################################################
 Target:  .\Invoke-JobSweep.ps1
 Run:     2026-11-19 09:15
@@ -376,11 +379,11 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1140    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1140    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1184    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1184    0       0 PASS
 
 ########################################################################
-##  RESULT: PASS  (Pass 2280  Fail 0  Skip 0)
+##  RESULT: PASS  (Pass 2368  Fail 0  Skip 0)
 ########################################################################
 ```
 
@@ -419,6 +422,25 @@ decide what ships.
 
 ## Changelog
 
+- **1.21.0** (2026-12-25): an Oracle provider.
+  - Oracle Cloud HCM career sites are read from their public REST API, 100
+    postings a request, with the date and every place. Profile key: `BaseUrl`, the
+    site's address up to `/sites/<name>`, on `oraclecloud.com` or the employer's
+    own domain.
+  - The site number and the API's host come from the site's page. A name used in
+    place of the number isn't refused: it returns a different list. If the page
+    fails, the address is used only when it has the number itself (`CX_1`), with a
+    warning.
+  - Each survivor's detail gives the text and the employer's own labelled fields,
+    such as a pay range or "Remote or Onsite", which often appear nowhere else.
+  - Oracle's replies name no character set, which Windows PowerShell 5.1 reads as
+    Latin-1. They are now read as UTF-8, so accented letters are right on both
+    editions.
+  - Posting numbers are short and repeat between employers, so an
+    Oracle posting's id starts with the employer's host: `abcd.fa.us2/9355`.
+  - `Find-JobSweepSources.ps1` reads these URLs and probes the site; the
+    careers-page finder reports one as supported.
+  - 44 new regression cases (1184).
 - **1.20.0** (2026-12-25): a SuccessFactors provider.
   - SAP SuccessFactors career sites on the employer's own address are read from
     their search pages, and the postings read are checked against the total the

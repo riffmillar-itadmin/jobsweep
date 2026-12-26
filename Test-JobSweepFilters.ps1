@@ -139,6 +139,8 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'ConvertFrom-SuccessFactorsList','ConvertFrom-SuccessFactorsPage','Get-SuccessFactorsSitemapPath',
           'ConvertFrom-SuccessFactorsFeed',
           'Get-SuccessFactorsJobs','Add-SuccessFactorsDetail',
+          'Invoke-Utf8Json','Get-OracleSite','ConvertFrom-OracleSitePage','ConvertTo-OraclePlace','ConvertFrom-OracleList',
+          'ConvertFrom-OracleDetail','Get-OracleJobs','Add-OracleDetail',
           'Get-IcimsForeignLocation','Add-IcimsDetail','ConvertTo-PostedDate')
 $parts = @()
 
@@ -2033,6 +2035,119 @@ $script:sfMode = 'shortdead'; $script:testLog = @()
 Check 'SF: later page and sitemap both fail, rows kept' (@(Get-SuccessFactorsJobs $sfSrc).Count) 2
 Remove-Item Function:\Invoke-Html, Function:\Write-Log
 
+# ---- ORACLE, added 1.21.0 ----------------------------------------------------
+# Replies follow the shape six real career sites gave, with invented employers: a
+# page whose base tag names the API host and the number, a list that serves fewer
+# rows than it was asked for, and employers' own labelled fields.
+Write-Host "`n-- Oracle: site page, list paging, places, own fields, failover --"
+$orHtml = '<html><head><title>Example Hospital</title><base href="/en/sites/jobsearch"  data-apibaseurl="https://abcd.fa.us2.oraclecloud.com:443" data-fahosturl="" data-sitenumber="CX_3002" data-x="1"></head></html>'
+$orRow = { param($id, $title, $loc, $more, $type) [pscustomobject]@{ Id = $id; Title = $title; PostedDate = '2026-12-23'; PrimaryLocation = $loc
+    WorkplaceTypeCode = $type; secondaryLocations = @($more | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ Name = $_; CountryCode = 'US' } }) } }
+$orReply = { param($rows, $total, $limit) [pscustomobject]@{ items = @([pscustomobject]@{ TotalJobsCount = $total; Limit = $limit; requisitionList = @($rows) }); count = 1 } }
+$orList1 = & $orReply @((& $orRow '9355' 'Systems &amp; Network Administrator' 'Harborview, WM, United States' @('Brookfield, WM, United States', 'Harborview, WM, United States') 'ORA_HYBRID'),
+    (& $orRow 'W739158' 'Endpoint Engineer' 'Brookfield, WM, United States' $null 'ORA_REMOTE'), (& $orRow '' 'No id' 'x' $null $null), (& $orRow '9' '' 'x' $null $null)) 5 3
+$orList2 = & $orReply @((& $orRow '9355' 'Systems &amp; Network Administrator' 'Harborview, WM, United States' $null $null), (& $orRow '9360' 'Clerk' 'United States' $null $null)) 5 3
+$orDetail = [pscustomobject]@{ items = @([pscustomobject]@{ Id = '9355'; WorkplaceTypeCode = $null; StudyLevel = "Bachelor's Degree or equivalent"
+    ExternalDescriptionStr = '<p>Run <b>Intune</b> &amp; Entra ID.</p>'; ExternalResponsibilitiesStr = ''; ExternalQualificationsStr = 'Five years.'
+    CorporateDescriptionStr = '<div>About us: a $1,000,000 - $2,000,000 grant.</div>'; InternalQualificationsStr = 'Staff only.'; ShortDescriptionStr = 'Short.'
+    requisitionFlexFields = @([pscustomobject]@{ Prompt = 'Pay Range'; Value = '$51.77 - $66.21 per hour' }, [pscustomobject]@{ Prompt = 'Remote or Onsite'; Value = 'Onsite' }, [pscustomobject]@{ Prompt = 'Union Status'; Value = $null }) }) }
+
+$ob = Get-OracleSite @{ BaseUrl = ' https://ABCD.fa.us2.oraclecloud.com:443/hcmUI/CandidateExperience/en/sites/CX_1/job/9355/?keyword=x ' }
+Check 'Oracle address cut after the name' ('{0}|{1}|{2}' -f $ob.Page, $ob.Host, $ob.Name) 'https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1|abcd.fa.us2.oraclecloud.com|CX_1'
+Check 'Oracle address on an own domain' (Get-OracleSite @{ BaseUrl = 'https://careers.hospital.example.com/en/sites/jobsearch/jobs' }).Page 'https://careers.hospital.example.com/en/sites/jobsearch'
+$orBad = foreach ($x in 'http://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1', 'https://abcd.fa.us2.oraclecloud.com/', '') { try { $null = Get-OracleSite @{ BaseUrl = $x }; 'accepted' } catch { 'refused' } }
+Check 'Oracle bad addresses refused'   ($orBad -join ',') 'refused,refused,refused'
+$op = ConvertFrom-OracleSitePage $orHtml
+Check 'Oracle page: API host and number' ('{0} {1}' -f $op.Api, $op.Number) 'https://abcd.fa.us2.oraclecloud.com CX_3002'
+Check 'Oracle page: other API host refused' ($null -eq (ConvertFrom-OracleSitePage ($orHtml -replace 'oraclecloud\.com', 'example.net'))) $true
+Check 'Oracle page: not a career site' ($null -eq (ConvertFrom-OracleSitePage '<html></html>')) $true
+Check 'Oracle place: US city'          (ConvertTo-OraclePlace 'Harborview, WM, United States') 'Harborview, WM'
+Check 'Oracle place: abroad and bare country kept' ('{0}|{1}' -f (ConvertTo-OraclePlace 'Northport, Eastmark, Canada'), (ConvertTo-OraclePlace 'United States')) 'Northport, Eastmark, Canada|United States'
+
+$ol = ConvertFrom-OracleList $orList1
+Check 'Oracle list: rows with an id and a title' (($ol.Jobs | ForEach-Object Title) -join ', ') 'Systems & Network Administrator, Endpoint Engineer'
+Check 'Oracle list: every place once'  $ol.Jobs[0].Location 'Harborview, WM | Brookfield, WM'
+Check 'Oracle list: remote in front'   $ol.Jobs[1].Location 'Remote | Brookfield, WM'
+Check 'Oracle list: total and step'    ('{0}|{1}' -f $ol.Total, $ol.Step) '5|3'
+Check 'Oracle list: other reply is null' ($null -eq (ConvertFrom-OracleList ([pscustomobject]@{ items = @() }))) $true
+Check 'Oracle list: none open'         (ConvertFrom-OracleList ([pscustomobject]@{ items = @([pscustomobject]@{ TotalJobsCount = 0; Limit = 100; requisitionList = $null }) })).Jobs.Count 0
+
+$od = ConvertFrom-OracleDetail $orDetail
+Check 'Oracle detail: own fields, then text' ($od.Content -like "Pay Range: *`nRemote or Onsite: Onsite`nEducation: Bachelor's*`nRun Intune & Entra ID.*Five years.*About us*") $true
+Check 'Oracle detail: staff-only and short text left out' ($od.Content -notlike '*Staff only*' -and $od.Content -notlike '*Short.*') $true
+Check 'Oracle detail: pay from the pay field' $od.Pay '$51.77 - $66.21 per hour'
+Check 'Oracle detail: onsite is not remote' $od.Remote $false
+$orDetail.items[0].requisitionFlexFields[1].Value = 'Remote'
+Check 'Oracle detail: remote from the own field' (ConvertFrom-OracleDetail $orDetail).Remote $true
+Check 'Oracle detail: short text when it is all there is' (ConvertFrom-OracleDetail ([pscustomobject]@{ items = @([pscustomobject]@{ ShortDescriptionStr = 'Short.' }) })).Content 'Short.'
+Check 'Oracle detail: no text is null' ($null -eq (ConvertFrom-OracleDetail ([pscustomobject]@{ items = @([pscustomobject]@{ Title = 'x' }) }))) $true
+
+# A reply with no charset: the bytes are UTF-8, while the text the web cmdlet offers
+# is what Windows PowerShell 5.1 makes of them. The letter is written as a code so
+# this file stays ASCII.
+$orPlace = 'Caf' + [char]0xE9
+function Invoke-WithRetry { param($Label, $Action) $null = $Label; & $Action }
+function Invoke-WebRequest {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the web cmdlet, so the reader runs with no network.')]
+    param($Uri, $UserAgent, [switch]$UseBasicParsing, $TimeoutSec, $OperationTimeoutSeconds)
+    $null = $Uri, $UserAgent, $UseBasicParsing, $TimeoutSec, $OperationTimeoutSeconds
+    $b = [Text.Encoding]::UTF8.GetBytes('{"Name":"' + $orPlace + '"}')
+    [pscustomobject]@{ Content = [Text.Encoding]::GetEncoding(28591).GetString($b); RawContentStream = [IO.MemoryStream]::new($b) }
+}
+$UserAgent = 'test'; $script:WebTimeout = @{}
+Check 'JSON with no charset keeps its accents' ((Invoke-Utf8Json 'https://abcd.fa.us2.oraclecloud.com/x?y').Name -ceq $orPlace) $true
+Remove-Item Function:\Invoke-WebRequest, Function:\Invoke-WithRetry
+
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:orCalls = @(); $script:orMode = 'ok'
+function Invoke-Html { param([string]$Uri)
+    $script:orCalls += $Uri
+    if ($script:orMode -eq 'nopage') { throw 'HTTP 503 from the fake site' }
+    return $orHtml
+}
+function Invoke-Utf8Json { param([string]$Uri)
+    $script:orCalls += $Uri
+    if ($Uri -like '*Details[?]*') { if ($Uri -like '*%229355%22*') { return $orDetail } else { throw 'HTTP 404 from the fake detail' } }
+    if ($script:orMode -eq 'gap') { $orBig = & $orReply @(& $orRow '1' 'Clerk' 'Harborview' $null $null) 90 100; return $orBig }
+    if ($Uri -like '*offset=0,*') { return $orList1 }
+    if ($script:orMode -eq 'short') { throw 'HTTP 502 from the fake list' }
+    return $orList2
+}
+$script:Throttle = 0
+$orSrc = @{ Company = 'Example Hospital'; BaseUrl = 'https://careers.hospital.example.com/en/sites/jobsearch' }
+$or = @(Get-OracleJobs $orSrc)
+Check 'Oracle: both pages, once each'  (($or | ForEach-Object { $_.ReqId -replace '^.*/', '' }) -join ',') '9355,W739158,9360'
+Check 'Oracle: number and host from the page, never the name' (@($script:orCalls | Where-Object { $_ -like 'https://abcd.fa.us2.oraclecloud.com/hcmRestApi/*siteNumber=CX_3002,*' }).Count) 2
+Check 'Oracle: next page by the step, not the rows' (($script:orCalls | Where-Object { $_ -match 'offset=(\d+)' } | ForEach-Object { [regex]::Match($_, 'offset=(\d+)').Groups[1].Value }) -join ',') '0,3'
+Check 'Oracle: pod in the id, link on the site' ('{0} {1}' -f $or[0].Key, $or[0].Url) 'Oracle|abcd.fa.us2/9355 https://careers.hospital.example.com/en/sites/jobsearch/job/9355'
+Check 'Oracle: applied list matches the id column' (Test-AppliedPosting $or[0] (Read-AppliedList 'Oracle|abcd.fa.us2/9355')) $true
+Check 'Oracle: posted date'            $or[0].Posted '2026-12-23'
+Check 'Oracle: a few unserved postings are not a warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
+Add-OracleDetail $or[0]
+Check 'Oracle detail: pay, degree and remote filled' ('{0}|{1}|{2}' -f $or[0].Pay, $or[0].Degree, $or[0].Location) '$51.77 - $66.21 per hour|equivalency|Remote | Harborview, WM | Brookfield, WM'
+Add-OracleDetail $or[2]
+Check 'Oracle detail: failure is a warning, row kept' ('{0}|{1}' -f @($script:testLog | Where-Object { $_ -like '[[]WARN]*detail fetch failed for Example Hospital / Clerk*' }).Count, $or[2].Location) '1|United States'
+$script:orMode = 'gap'; $script:testLog = @()
+$null = Get-OracleJobs $orSrc
+Check 'Oracle: a real gap is a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN]*says 90 postings but 1 were read*' }).Count) 1
+$script:orMode = 'short'; $script:testLog = @()
+Check 'Oracle: later page fails, rows kept' (@(Get-OracleJobs $orSrc).Count) 2
+Check 'Oracle: later page failure warned once' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 1
+$script:orMode = 'nopage'; $script:testLog = @(); $script:orCalls = @()
+$orNamed = try { $null = Get-OracleJobs $orSrc; 'read' } catch { 'refused' }
+Check 'Oracle: page down, a site name is never used as the number' ('{0}|{1}' -f $orNamed, $script:orCalls.Count) 'refused|1'
+$orN = @(Get-OracleJobs @{ Company = 'Example Hospital'; BaseUrl = 'https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1' })
+Check 'Oracle failover: page down, number in the address' ('{0}|{1}' -f $orN.Count, @($script:orCalls | Where-Object { $_ -like '*siteNumber=CX_1,*' }).Count) '3|2'
+Check 'Oracle failover: warned'        (@($script:testLog | Where-Object { $_ -like '[[]WARN]*using the number in its address, CX_1*' }).Count) 1
+Remove-Item Function:\Invoke-Html, Function:\Invoke-Utf8Json, Function:\Write-Log
+
 # ---- POSTED DATES, added 1.17.3 ----------------------------------------------
 # PowerShell 7 turns ISO timestamps into DateTime while parsing JSON, and a
 # DateTime in a string prints in US format with a time. ADP, Greenhouse and
@@ -2248,7 +2363,7 @@ $needs = @{
     Greenhouse = @('Token'); Lever = @('Token'); Workday = @('WdHost', 'Tenant', 'Site'); iCIMS = @('BaseUrl')
     UltiPro = @('Tenant', 'BoardId'); ADP = @('Cid', 'CcId'); Dayforce = @('Namespace'); Microsoft = @('Queries')
     Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board'); Ashby = @('Board')
-    Jobvite = @('Board'); SuccessFactors = @('BaseUrl')
+    Jobvite = @('Board'); SuccessFactors = @('BaseUrl'); Oracle = @('BaseUrl')
 }
 $badSrc = @()
 foreach ($s in @($Config.Sources)) {
@@ -2275,6 +2390,9 @@ foreach ($s in @($Config.Sources)) {
     }
     if ([string]$s.Provider -eq 'SuccessFactors') {
         try { $null = Get-SuccessFactorsBase $s } catch { $badSrc += "$($s.Company) (SuccessFactors): $($_.Exception.Message)" }
+    }
+    if ([string]$s.Provider -eq 'Oracle') {
+        try { $null = Get-OracleSite $s } catch { $badSrc += "$($s.Company) (Oracle): $($_.Exception.Message)" }
     }
 }
 Check 'every source has its keys'  ($badSrc -join '; ')  ''
@@ -2343,6 +2461,9 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'Jobvite app host is not a board' (& $u 'https://app.jobvite.com/CompanyJobs/Careers.aspx?c=x') 'none'
     Check 'SuccessFactors posting'     (& $u 'https://Jobs.energy.example.com/job/Harborview-Systems-Administrator-WM-00001/1400000101/?utm=x') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
     Check 'SuccessFactors search page' (& $u 'https://jobs.energy.example.com/search/?q=&sortColumn=referencedate&startrow=25') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
+    Check 'Oracle posting'             (& $u 'https://ABCD.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/9355/?utm=x') "@{ Provider='Oracle'; BaseUrl='https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1' }"
+    Check 'Oracle site on an own domain' (& $u 'https://careers.hospital.example.com/en/sites/jobsearch/jobs?keyword=x') "@{ Provider='Oracle'; BaseUrl='https://careers.hospital.example.com/en/sites/jobsearch' }"
+    Check 'other /en/sites/ page is not Oracle' (& $u 'https://www.example.com/en/sites/harborview') 'none'
     Check 'plain search page is not SuccessFactors' (& $u 'https://www.example.com/search/?q=jobs') 'none'
     Check 'SuccessFactors posting under a brand' (& $u 'https://jobs.energy.example.com/ExampleGas/job/Harborview-Analyst-WM/1400000101/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
     Check 'SuccessFactors posting, newer number' (& $u 'https://jobs.energy.example.com/job/Systems-Administrator/174697-en_GB/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
@@ -2369,6 +2490,7 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'key: SmartRecruiters board' (Get-SourceKey @{ Provider='SmartRecruiters'; Board='ExampleOutfitters1' }) 'smartrecruiters|exampleoutfitters1'
     Check 'key: Ashby board'           (Get-SourceKey @{ Provider='Ashby'; Board='ExampleOutfitters' }) 'ashby|exampleoutfitters'
     Check 'key: Jobvite board'         (Get-SourceKey @{ Provider='Jobvite'; Board='ExampleLaw' }) 'jobvite|examplelaw'
+    Check 'key: Oracle site'           (Get-SourceKey @{ Provider='Oracle'; BaseUrl='https://careers.hospital.example.com/en/sites/JobSearch/' }) 'oracle|https://careers.hospital.example.com/en/sites/jobsearch'
     Check 'key: SuccessFactors site'   (Get-SourceKey @{ Provider='SuccessFactors'; BaseUrl='https://Jobs.energy.example.com/' }) 'successfactors|https://jobs.energy.example.com'
     Check 'key: ADP MyJobs site'       (Get-SourceKey @{ Provider='ADP'; MyJobs='ExampleCareers' }) 'adp|myjobs|examplecareers'
     Check 'key: ADP WorkforceNow cid'  (Get-SourceKey @{ Provider='ADP'; Cid='00000000-0000-0000-0000-00000000000A'; CcId='19000101_000001' }) 'adp|00000000-0000-0000-0000-00000000000a'
@@ -2605,6 +2727,10 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     Check 'ATS: SuccessFactors sign-in link' $b.Kind 'unsupported'
     $b = Find-AtsReference '<a href="https://career50.sapsf.com/career?company=x">Jobs</a>' 'https://x.example.org/careers'
     Check 'ATS: SuccessFactors sapsf link' ($null -ne $b -and $b.Ats -like 'SuccessFactors*') $true
+    $b = Find-AtsReference $orHtml 'https://careers.hospital.example.com/en/sites/jobsearch'
+    Check 'ATS: Oracle site on an own domain' ('{0} {1} {2}' -f $b.Kind, $b.Ats, $b.Src.BaseUrl) 'supported Oracle https://careers.hospital.example.com/en/sites/jobsearch'
+    $b = Find-AtsReference '<a href="https://abcd.fa.us2.oraclecloud.com/hcmUI/faces/FndOverview">Staff</a>' 'https://x.example.org/careers'
+    Check 'ATS: Oracle staff link'      ('{0} {1}' -f $b.Kind, ($b.Ats -like 'Oracle*')) 'unsupported True'
     Check 'ATS: Jobvite link with no board' ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Jobvite (no board name in the link)'
     $a = Find-AtsReference '<a href="https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=EXAMPLE">Apply</a>' 'https://x.example.org/careers'
     Check 'ATS: unsupported named'      ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Paycom'
@@ -2672,10 +2798,20 @@ if (Test-Path -LiteralPath $scoutPath) {
             '*/robots.txt' { $e2e.Robots }
             '*/search/*'   { if ($e2e.Feed) { '<html></html>' } else { $sfList1 } }
             '*/sitemap.xml' { $sfFeed }
+            '*/en/sites/*' { $orHtml }
             '*/careers'    { '<link rel="stylesheet" href="//rmkcdn.successfactors.com/0a1b2c3d/x.css" /><p>Careers at Example Energy</p>' }
             default        { throw "HTTP 404 from the fake site $Uri" }
         }
         [pscustomobject]@{ Content = $body; BaseResponse = $null }
+    }
+    function Invoke-RestMethod {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+            Justification = 'Test stand-in for the web cmdlet, so the scout runs with no network.')]
+        param($Uri, $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds)
+        $null = $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds
+        $e2e.Calls += [string]$Uri
+        if ([string]$Uri -notlike 'https://abcd.fa.us2.oraclecloud.com/*siteNumber=CX_3002,*') { throw "HTTP 404 from the fake API $Uri" }
+        return $orList1
     }
     $e2eDir = Join-Path ([IO.Path]::GetTempPath()) ('jobsweep-scout-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $e2eDir
@@ -2702,13 +2838,15 @@ if (Test-Path -LiteralPath $scoutPath) {
         Check 'scout run: blocked by robots'  ('{0}|{1}' -f $e.Status, $e.Note) 'no answer|no answer: blocked by robots'
         Check 'scout run: blocked page not requested' (@($e2e.Calls | Where-Object { $_ -like '*/search/*' }).Count) 0
         $e2e.Robots = ''
+        $e = & $e2eRun @{ Url = 'https://careers.hospital.example.com/en/sites/jobsearch/jobs' }
+        Check 'scout run: Oracle site, number from its page' ('{0}|{1}|{2}' -f $e.Status, $e.Postings, $e.Entry) "new|5|@{ Provider='Oracle'; Company='careers.hospital.example.com'; BaseUrl='https://careers.hospital.example.com/en/sites/jobsearch' }"
         $csv = Join-Path $e2eDir 'employers.csv'
         "company,website,careers_url,city`nExample Energy,,https://jobs.energy.example.com/careers,Harborview" | Set-Content -LiteralPath $csv
         $e = & $e2eRun @{ EmployerCsv = $csv }
         Check 'finder run: site known by its page' ('{0}|{1}' -f $e.Status, $e.Entry) "new|@{ Provider='SuccessFactors'; Company='Example Energy'; BaseUrl='https://jobs.energy.example.com' }"
     } finally {
         Remove-Item -LiteralPath $e2eDir -Recurse -Force
-        Remove-Item Function:\Invoke-WebRequest
+        Remove-Item Function:\Invoke-WebRequest, Function:\Invoke-RestMethod
     }
 }
 
