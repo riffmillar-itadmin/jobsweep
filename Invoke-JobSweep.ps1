@@ -37,7 +37,7 @@
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
     UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters,
-    Ashby, Jobvite, SuccessFactors, Oracle or Eightfold. Omit for all.
+    Ashby, Jobvite, SuccessFactors, Oracle, Eightfold or Taleo. Omit for all.
 
 .PARAMETER DryRun
     Fetch, screen and report, but do NOT update the seen-state file. Safe to re-run.
@@ -250,6 +250,10 @@
     1.22.1 (2026-12-25): Get-PayRange reads "between $X and $Y" and a range in plain
     numbers with USD, both only after a pay word in the same sentence, and an hourly
     "pay scale" with no unit.
+    1.23.0 (2026-12-25): Taleo provider for an Oracle Taleo career section (BaseUrl,
+    https://<co>.taleo.net/careersection/<section>), both the newer kind that lists
+    postings as JSON and the older kind that keeps them in the page, with the site map
+    and posting pages as failover; the scout and finder recognise it.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -260,7 +264,7 @@ param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
     # profile, else the folder this script lives in.
     [string] $OutputRoot,
-    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors','Oracle','Eightfold')]
+    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors','Oracle','Eightfold','Taleo')]
     [string] $Source,
     [switch] $DryRun,
     [switch] $SkipDetail,
@@ -282,7 +286,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.22.1'
+$JobSweepVersion = '1.23.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -296,6 +300,7 @@ $script:ExitCode    = 0
 $script:Throttle    = $PolitenessMs   # per-provider override, set in the source loop
 $script:DayforceSessions = @{}         # namespace -> session and CSRF header, see Get-DayforceSession
 $EightfoldMax = 3000    # Eightfold: stop after this many postings per search, 300 requests
+$TaleoMax     = 3000    # Taleo: the same, 120 requests on a newer section
 $script:MicrosoftRetry   = @()          # queries that ran out of retries, see Invoke-MicrosoftRetryPass
 $script:RetryLater       = $false       # true while a give-up will be retried later in the run, see Get-GiveUpLevel
 $script:WebTimeout       = $null        # set once Get-WebTimeoutParameter is defined, see HELPERS
@@ -4391,6 +4396,433 @@ function Add-EightfoldDetail {
     Start-Sleep -Milliseconds $script:Throttle
 }
 
+# ---- Taleo --------------------------------------------------------------------
+# An Oracle Taleo career section, added 1.23.0. BaseUrl is the section's address:
+# https://<co>.taleo.net/careersection/<section>. This is the older product that
+# Oracle Cloud HCM (the Oracle provider) replaces, and the two share nothing.
+#
+# There are two kinds of section, told apart by the search page:
+#   newer  the page names a portal number, and the list is JSON, 25 rows a page
+#   older  the page carries its first rows in a hidden form field, and sending the
+#          form back asks for the next page, 100 rows at a time
+# Both kinds have the same posting page, which keeps its text in a hidden field
+# too. The rows there are bare values in a row, and a list in the page's own script
+# names them, so nothing depends on their position.
+
+function Get-TaleoSection {
+    <# A source's BaseUrl as @{ Base; Name; Section }: any page, posting or query
+       after the section is cut off, and Name is the first part of the host. Throws
+       on anything else, so a bad entry fails loudly. Taleo Business Edition
+       (tbe.taleo.net) is another product. Pure. #>
+    param($Src)
+    $b = ''
+    if ($Src.ContainsKey('BaseUrl') -and $Src.BaseUrl) { $b = ([string]$Src.BaseUrl).Trim() }
+    $m = [regex]::Match($b, '^(?i)https://((?![a-z0-9.-]*\btbe\.taleo\.net)([a-z0-9-]+)(?:\.[a-z0-9-]+)+)(?::443)?/careersection/(?!rest(?:[/?#]|$))([\w-]+)(?:[/?#]|$)')
+    if (-not $m.Success) { throw "Taleo BaseUrl '$b' is not a career section address, https://<co>.taleo.net/careersection/<section>" }
+    return @{ Base = "https://$($m.Groups[1].Value.ToLower())/careersection"; Name = $m.Groups[2].Value.ToLower(); Section = $m.Groups[3].Value }
+}
+
+function Invoke-TaleoText {
+    <# A Taleo reply as text, always read as UTF-8: the JSON names no charset, and
+       Windows PowerShell 5.1 would take it as Latin-1 (see Invoke-Utf8Json). With
+       -Body it is a POST, which is how Taleo's own pages search. The session keeps
+       the cookie an older section needs to give its next page. #>
+    param([string]$Uri, [string]$Body, [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
+    $p = @{ Uri = $Uri; UserAgent = $UserAgent; UseBasicParsing = $true }
+    foreach ($k in $script:WebTimeout.Keys) { $p[$k] = $script:WebTimeout[$k] }
+    if ($WebSession) { $p['WebSession'] = $WebSession }
+    if ($Body) {
+        $p['Method'] = 'Post'; $p['Body'] = [Text.Encoding]::UTF8.GetBytes($Body)
+        $p['ContentType'] = if ($Body[0] -eq '{') { 'application/json' } else { 'application/x-www-form-urlencoded' }
+        if ($Body[0] -eq '{') { $p['Headers'] = @{ tz = 'GMT-08:00' } }
+    }
+    $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action { Invoke-WebRequest @p }
+    return [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
+}
+
+function ConvertTo-TaleoDate {
+    <# "Dec 3, 2026", with or without a time, or "12/03/2026", as yyyy-MM-dd; '' for
+       anything else. The pages are asked for in English, so month comes first. Pure. #>
+    param([string]$Text)
+    $t = (($Text -replace '\s+', ' ').Trim() -replace ',? \d{1,2}:\d{2}(:\d{2})?( [AP]M)?$', '')
+    $d = [datetime]::MinValue
+    if ([datetime]::TryParseExact($t, [string[]]@('MMM d, yyyy', 'M/d/yyyy', 'yyyy-MM-dd'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) {
+        return $d.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    }
+    return ''
+}
+
+function ConvertTo-TaleoPlace {
+    <# Taleo writes a place from the outside in: "United States-Westmark-Harborview"
+       becomes "Harborview, Westmark" and "WM-Harborview" becomes "Harborview, WM".
+       A street number after the city is cut off.
+       A place in another country is left as it is. "Multiple Locations" names no
+       place, so it is '' until the posting's page gives them. Pure. #>
+    param([string]$Text)
+    $out = @()
+    foreach ($p in ($Text -split ',\s*(?=[^,]+-)|\s*\|\s*')) {
+        $t = ($p -replace '\s+', ' ').Trim()
+        if (-not $t -or $t -match '^(?i)multiple locations$') { continue }
+        $inside = $t -replace '^(?i)(US|USA|United States( of America)?)-(?=.)', ''
+        if ($inside -cne $t) { $t = ($inside -replace '-\d.*$', '') -replace '^([^-]+)-(.+)$', '$2, $1' }
+        else { $t = $t -creplace '^([A-Z]{2})-([^-]+)$', '$2, $1' }
+        if ($out -notcontains $t) { $out += $t }
+    }
+    return ($out -join ' | ')
+}
+
+function New-TaleoSearch {
+    <# What a newer section's own page sends to ask for one page of its list, newest
+       first. Pure. #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Builds a table in memory; changes nothing.')]
+    param([string]$Word, [int]$Page = 1)
+    return @{
+        multilineEnabled = $false; pageNo = $Page
+        sortingSelection = @{ sortBySelectionParam = '3'; ascendingSortingOrder = 'false' }
+        fieldData = @{ fields = @{ KEYWORD = $Word; LOCATION = '' }; valid = $true }
+        filterSelectionParam = @{ searchFilterSelections = @() }
+        advancedSearchFiltersSelectionParam = @{ searchFilterSelections = @() }
+    }
+}
+
+function ConvertFrom-TaleoList {
+    <# One JSON list reply from a newer section, reduced to @{ Jobs; Total; Count }.
+       The employer chooses the columns, and each row says which one is the title and
+       which are places; the date is the one that reads as a date. Returns $null when
+       the reply is not a list. Pure. #>
+    param($Reply)
+    if ($null -eq $Reply -or $Reply.PSObject.Properties.Name -notcontains 'requisitionList' -or $null -eq (Get-JsonValue $Reply 'pagingData')) { return $null }
+    $rows = @($Reply.requisitionList | Where-Object { $null -ne $_ })
+    $jobs = foreach ($r in $rows) {
+        $col = @(Get-JsonValue $r 'column')
+        $at = [int](Get-JsonValue $r 'linkedColumn')
+        $where = @(Get-JsonValue $r 'locationsColumns' | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ })
+        $id = [string](Get-JsonValue $r 'contestNo')
+        $title = if ($at -lt $col.Count) { Convert-HtmlToText ([string]$col[$at]) } else { '' }
+        if (-not $id -or -not $title) { continue }
+        $locs = @(); $posted = ''
+        for ($i = 0; $i -lt $col.Count; $i++) {
+            $text = [string]$col[$i]
+            if ($where -contains $i) {
+                # A place column is itself a JSON list: ["US-WM-Harborview"].
+                $names = @($text)
+                if ($text -match '^\s*\[') { try { $names = @($text | ConvertFrom-Json | ForEach-Object { $_ }) } catch { Write-Verbose "place column kept as text: $($_.Exception.Message)" } }
+                foreach ($n in $names) { $one = ConvertTo-TaleoPlace ([string]$n); if ($one -and $locs -notcontains $one) { $locs += $one } }
+            } elseif ($i -ne $at -and -not $posted) { $posted = ConvertTo-TaleoDate $text }
+        }
+        @{ Id = $id; Title = $title; Location = ($locs -join ' | '); Posted = $posted }
+    }
+    return @{ Jobs = @($jobs); Total = [int](Get-JsonValue $Reply.pagingData 'totalCount'); Count = $rows.Count }
+}
+
+function Get-TaleoField {
+    <# The hidden fields of a Taleo page's form, name to value, in page order. Pure. #>
+    param([string]$Html)
+    $f = [ordered]@{}
+    foreach ($m in [regex]::Matches([string]$Html, '(?i)<input\b[^>]*>')) {
+        $t = $m.Value
+        if ($t -notmatch '(?i)\btype="hidden"' -or $t -notmatch '(?i)\bname="([^"]+)"') { continue }
+        $k = $Matches[1]
+        $f[$k] = if ($t -match '(?i)\bvalue="([^"]*)"') { [System.Net.WebUtility]::HtmlDecode($Matches[1]) } else { '' }
+    }
+    return $f
+}
+
+function Get-TaleoName {
+    <# The names of the values in one row, and the page elements they fill, as
+       @{ Field; Element }, from the page's own script. Pure. #>
+    param([string]$Html)
+    # A page has several element lists; the one that belongs is just before the names.
+    $m = [regex]::Match([string]$Html, "_hles:\s*\[([^\]]*)\]\s*,\s*_hlid:\s*\[([^\]]*)\]")
+    $list = { param($Text) foreach ($x in [regex]::Matches($Text, "'([^']*)'")) { $x.Groups[1].Value } }
+    return @{ Field = @(& $list $m.Groups[2].Value | ForEach-Object { $_ -replace '^reqlistitem\.', '' }); Element = @(& $list $m.Groups[1].Value) }
+}
+
+function ConvertFrom-TaleoHistory {
+    <# The rows held in a page's initialHistory field or in a paging reply: groups
+       split by !$!, values by !|!, each value percent-encoded with a backslash before
+       a colon. The rows are the group whose length is a whole number of rows. Returns
+       a list of name-to-value tables; the first value for a name that has one wins.
+       Values that are HTML start with !*!, which is kept. Pure. #>
+    param([string]$Text, [string[]]$Name)
+    $out = [System.Collections.Generic.List[object]]::new()
+    if (-not $Name.Count) { return @() }
+    foreach ($group in @(($Text -replace '!%24!', '!$!') -split '!\$!' | Select-Object -Skip 1)) {
+        $v = @($group -split '!\|!')
+        if ($v.Count -lt $Name.Count -or $v.Count % $Name.Count) { continue }
+        for ($at = 0; $at -lt $v.Count; $at += $Name.Count) {
+            $row = @{ Values = [string[]]::new($Name.Count) }
+            for ($i = 0; $i -lt $Name.Count; $i++) {
+                $x = $v[$at + $i]
+                try { $x = [uri]::UnescapeDataString($x) } catch { Write-Verbose "value kept as sent: $($_.Exception.Message)" }
+                $x = $x -replace '\\(.)', '$1'
+                $row.Values[$i] = $x
+                if (-not $row.ContainsKey($Name[$i]) -or -not $row[$Name[$i]]) { $row[$Name[$i]] = $x }
+            }
+            $out.Add($row)
+        }
+        break
+    }
+    return @($out)
+}
+
+function ConvertFrom-TaleoRow {
+    <# Rows of an older section's list as @{ Id; Title; Location; Posted }. Pure. #>
+    param([object[]]$Row)
+    $get = { param($r, $k) if ($r.ContainsKey($k)) { [string]$r[$k] } else { '' } }
+    $jobs = foreach ($r in @($Row | Where-Object { $_ })) {
+        $title = Convert-HtmlToText (& $get $r 'title')
+        # The job number can be left off the list, but the apply link's text has it.
+        $id = (& $get $r 'contestnumber').Trim()
+        if (-not $id -and (& $get $r 'applyemailsubjectapplication') -match '\(Job Number: ([^)]+)\)\s*$') { $id = $Matches[1].Trim() }
+        if (-not $id -or -not $title) { continue }
+        $place = & $get $r 'basiclocations'; if (-not $place) { $place = & $get $r 'primarylocation' }
+        @{ Id = $id; Title = $title; Location = (ConvertTo-TaleoPlace $place); Posted = (ConvertTo-TaleoDate (& $get $r 'postingdate')) }
+    }
+    return @($jobs)
+}
+
+function Get-TaleoPay {
+    <# Pay from a posting's own fields, or ''. Minimum and maximum salary come as bare
+       numbers with the unit in a third field, and some employers keep one figure in a
+       field of their own, "$61,000.00/year". A posting in Canada is left out, because
+       the number would be Canadian dollars. Pure. #>
+    param([hashtable]$Row)
+    $get = { param($k) if ($Row.ContainsKey($k)) { ([string]$Row[$k]).Trim() } else { '' } }
+    if ((& $get 'primarylocation') -match '(?i)\bcanada\b|^CA-[^-]+-') { return '' }
+    $num = '^\$?\s?(\d[\d,]*(?:\.\d+)?)$'
+    $amounts = @(foreach ($k in 'payvalue', 'minimumsalary', 'maximumsalary') {
+        if ((& $get $k) -match $num) { $n = $Matches[1]; if ([double]::Parse(($n -replace ',', ''), [Globalization.CultureInfo]::InvariantCulture) -gt 0) { "`$$n" } }
+    }) | Select-Object -Unique
+    if (@($amounts).Count) {
+        $unit = switch -Regex (& $get 'payfrequencybasis') { '(?i)hour' { ' per hour' } '(?i)month' { ' per month' } '(?i)week' { ' per week' } '(?i)year|annual' { ' per year' } default { '' } }
+        return ((@($amounts) -join ' - ') + $unit)
+    }
+    foreach ($k in @($Row.Keys | Where-Object { $_ -match '^G\d+$' } | Sort-Object)) {
+        $v = & $get $k
+        if ($v -match '^(\$\s?\d[\d,]*(?:\.\d+)?)\s*(?:/|per )\s*(year|yr|hour|hr|month)$') { return ($Matches[1] + ' per ' + ($Matches[2] -replace '^yr$', 'year' -replace '^hr$', 'hour')) }
+        if ($v.Length -le 80 -and $v -match '^\$') { $r = Get-PayRange $v; if ($r) { return $r } }
+    }
+    return ''
+}
+
+function ConvertFrom-TaleoPage {
+    <# A posting's page reduced to @{ Title; Location; Posted; Content; Pay }, or $null
+       when it has no text. The page is walked in order: a heading labels the values
+       after it, so the employer's own fields keep their names. Pure. #>
+    param([string]$Html)
+    $names = Get-TaleoName $Html
+    $form = Get-TaleoField $Html
+    if (-not $names.Field.Count -or -not $form.Contains('initialHistory')) { return $null }
+    $rows = @(ConvertFrom-TaleoHistory $form['initialHistory'] $names.Field)
+    if ($rows.Count -eq 0) { return $null }
+    $row = $rows[0]
+    $get = { param($k) if ($row.ContainsKey($k)) { [string]$row[$k] } else { '' } }
+    $at = @{}
+    for ($i = 0; $i -lt [math]::Min($names.Element.Count, $names.Field.Count); $i++) { $at[$names.Element[$i]] = $i }
+    $short = @(); $long = @(); $label = ''; $line = @(); $body = $false
+    $flush = { if ($line.Count) { $t = $line -join ' '; if ($label) { "${label}: $t" } elseif ($t.Length -gt 3) { $t } } }
+    foreach ($m in [regex]::Matches($Html, '(?is)<span\b([^>]*)>(.*?)</span>')) {
+        $tag = $m.Groups[1].Value
+        if ($tag -match '(?i)class="subtitle"') {
+            $short += @(& $flush); $line = @()
+            $label = Convert-HtmlToText $m.Groups[2].Value
+            continue
+        }
+        if ($tag -notmatch '(?i)id="[\w-]+\.([\w-]+)"' -or -not $at.ContainsKey($Matches[1])) { continue }
+        $i = $at[$Matches[1]]
+        if ($tag -notmatch '(?i)class="text"') { continue }
+        $value = $row.Values[$i]
+        if ($names.Field[$i] -match '^(title|no|contestnumber|applyonlinejobdesc|referjobdesc)$|jobcart') { continue }
+        $isHtml = $value.StartsWith('!*!')
+        $value = Convert-HtmlToText ($value -replace '^!\*!', '')
+        if (-not $value) { continue }
+        if ($isHtml -or $value.Length -gt 200) { $long += $(if ($label -and -not $line.Count) { "$label`n$value" } else { $value }); $body = $true }
+        else { $line += $value }
+    }
+    $short += @(& $flush)
+    if (-not $body) { return $null }
+    $place = ConvertTo-TaleoPlace ((@((& $get 'primarylocation'), (& $get 'otherlocations')) | Where-Object { $_ }) -join ' | ')
+    return @{ Title = (Convert-HtmlToText (& $get 'title')); Location = $place; Posted = (ConvertTo-TaleoDate (& $get 'postingdate'))
+              Content = ((@($short) + @($long)) -join "`n"); Pay = (Get-TaleoPay $row) }
+}
+
+function Get-TaleoSitemapId {
+    <# The job numbers in a career section's site map, once each. Pure. #>
+    param([string]$Xml)
+    $ids = foreach ($m in [regex]::Matches([string]$Xml, '(?i)/jobdetail\.ftl\?(?:[^<\s]*?(?:&amp;|&))?job=([^&<\s]+)')) { [uri]::UnescapeDataString($m.Groups[1].Value) }
+    return @($ids | Select-Object -Unique)
+}
+
+function Read-TaleoList {
+    <# Every page of one search. Returns @{ Jobs; Total; Error }: Error is set when a
+       page failed, with the rows before it kept. -First is an older section's search
+       page, whose form is sent back for each later page. #>
+    param([hashtable]$Site, [string]$Portal, [string]$First, [string]$Word, $Session)
+    $jobs = [System.Collections.Generic.List[object]]::new(); $seen = @{}
+    $total = 0; $served = 0; $err = ''; $names = @(); $form = [ordered]@{}
+    for ($page = 1; $served -lt $TaleoMax; $page++) {
+        try {
+            if ($Portal) {
+                Start-Sleep -Milliseconds $script:Throttle
+                $r = ConvertFrom-TaleoList (Invoke-TaleoText "$($Site.Base)/rest/jobboard/searchjobs?lang=en&portal=$Portal" -Body (New-TaleoSearch $Word $page | ConvertTo-Json -Depth 6 -Compress) -WebSession $Session | ConvertFrom-Json)
+                if ($null -eq $r) { throw 'the reply is not a postings list' }
+                $total = $r.Total; $rows = $r.Jobs; $count = $r.Count
+            } else {
+                if ($page -eq 1) {
+                    $form = Get-TaleoField $First; $names = (Get-TaleoName $First).Field
+                    $raw = @(ConvertFrom-TaleoHistory $form['initialHistory'] $names)
+                    if ($form.Contains('listRequisition.nbElements')) { $null = [int]::TryParse($form['listRequisition.nbElements'], [ref]$total) }
+                    if ($raw.Count -eq 0 -and $total -gt 0) { throw 'the rows in the search page could not be read' }
+                    # What the page's own script fills in to ask for more. The form has some of
+                    # these already, empty, and a second copy of one gets HTTP 500. The order
+                    # (10, by date) has to be sent, or the pages come in another one.
+                    foreach ($k in 'initialHistory', 'initialHistoryOld') { $form.Remove($k) }
+                    $send = @{ 'listRequisition.size' = '100'; dropListSize = '100'; dropSortBy = '10'; ftlcompid = 'rlPager'; jsfCmdId = 'rlPager'
+                               ftlinterfaceid = 'requisitionListInterface'; ftlcompclass = 'PagerComponent'; ftlcallback = 'ftlPager_processResponse'; ftlajaxid = 'ftlx1' }
+                    foreach ($k in $send.Keys) { $form[$k] = $send[$k] }
+                } else {
+                    # The rows in the page are the first ten or so, so this starts again at 1.
+                    Start-Sleep -Milliseconds $script:Throttle
+                    $form['rlPager.currentPage'] = "$($page - 1)"
+                    $body = @($form.Keys | ForEach-Object { [uri]::EscapeDataString($_) + '=' + [uri]::EscapeDataString([string]$form[$_]) }) -join '&'
+                    $raw = @(ConvertFrom-TaleoHistory (Invoke-TaleoText "$($Site.Base)/$($Site.Section)/jobsearch.ajax" -Body $body -WebSession $Session) $names)
+                }
+                $rows = @(ConvertFrom-TaleoRow $raw); $count = $raw.Count
+            }
+        } catch { $err = $_.Exception.Message; break }
+        if ($count -eq 0) { break }
+        $gained = 0
+        foreach ($j in $rows) { if (-not $seen.ContainsKey($j.Id)) { $seen[$j.Id] = $true; $jobs.Add($j); $gained++ } }
+        $served = if ($Portal) { $served + $count } else { $jobs.Count }
+        if ($rows.Count -and -not $gained) {
+            # Past its end an older section sends its last page again, which is no error.
+            if ($Portal) { $err = "the list did not move on from page $page" }
+            break
+        }
+        if ($served -ge $total) { break }
+    }
+    return @{ Jobs = $jobs; Total = $total; Error = $err }
+}
+
+function Read-TaleoPosting {
+    <# Postings read from their own pages, for job numbers that came from the site
+       map. Returns @{ Postings; Bad }: Bad counts the pages with nothing to read, and
+       three of those before any good one end it, because a section that is down
+       answers every posting the same way. #>
+    param($Src, [hashtable]$Site, [string[]]$Id, $Session)
+    $out = [System.Collections.Generic.List[object]]::new(); $bad = 0
+    foreach ($n in $Id) {
+        Start-Sleep -Milliseconds $script:Throttle
+        $url = Get-TaleoLink $Site $n; $d = $null
+        try { $d = ConvertFrom-TaleoPage (Invoke-TaleoText $url -WebSession $Session) }
+        catch { Write-Log "   Taleo $($Src.Company): posting $n did not load: $($_.Exception.Message)" 'WARN' }
+        if ($null -eq $d -or -not $d.Title) { $bad++; if ($bad -ge 3 -and $out.Count -eq 0) { break }; continue }
+        $p = New-Posting -Source 'Taleo' -Company $Src.Company -Title $d.Title -Location $d.Location -Url $url -ReqId "$($Site.Name)/$n" -Posted $d.Posted -Content $d.Content
+        if ($d.Pay) { $p.Pay = $d.Pay }
+        $out.Add($p)
+    }
+    return @{ Postings = $out; Bad = $bad }
+}
+
+function Get-TaleoLink {
+    <# A posting's address in its career section. Pure. #>
+    param([hashtable]$Site, [string]$Id)
+    return "$($Site.Base)/$($Site.Section)/jobdetail.ftl?job=$([uri]::EscapeDataString($Id))&lang=en"
+}
+
+function Get-TaleoJobs {
+    param($Src)
+    $site = Get-TaleoSection $Src
+    $who = "   Taleo $($Src.Company)"
+    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $map = { @(Get-TaleoSitemapId (Invoke-TaleoText "$($site.Base)/sitemap.jss?portalCode=$($site.Section)&lang=en" -WebSession $session)) }
+    $rows = [System.Collections.Generic.List[object]]::new(); $seen = @{}; $why = @(); $found = 0; $gap = ''
+    try {
+        $page = Invoke-TaleoText "$($site.Base)/$($site.Section)/jobsearch.ftl?lang=en" -WebSession $session
+        $portal = [regex]::Match($page, '(?i)\bportalNo["'']?\s*:\s*["'']?(\d{6,})').Groups[1].Value
+        if (-not $portal -and -not (Get-TaleoField $page).Contains('initialHistory')) {
+            throw $(if ($page -match '(?i)career section unavailable') { 'Taleo says the career section is unavailable' } else { 'the page is not a Taleo job search' })
+        }
+        $words = @(if ($Src.ContainsKey('Queries')) { @($Src.Queries) | Where-Object { $_ } })
+        if ($words.Count -and -not $portal) { Write-Log "$who`: an older career section has no word search here, so Queries is not used and every posting is read" }
+        if (-not $words.Count -or -not $portal) { $words = @('') }
+        foreach ($w in $words) {
+            $name = if ($w) { $w } else { 'all postings' }
+            $r = Read-TaleoList -Site $site -Portal $portal -First $page -Word $w -Session $session
+            if ($r.Error -and $r.Jobs.Count -eq 0) { $why += "$name ($($r.Error))"; continue }
+            $found++
+            if ($r.Error) { Write-Log "$who`: the list for $name stopped at $($r.Jobs.Count) of $($r.Total) ($($r.Error)); keeping what was read" 'WARN' }
+            elseif ($r.Total -gt $TaleoMax) { Write-Log "$who`: $($r.Total) postings for $name, only the newest $($r.Jobs.Count) read -- add Queries to the source to narrow it" 'WARN' }
+            elseif ($r.Total - $r.Jobs.Count -gt [math]::Max(10, [math]::Ceiling($r.Total * 0.02))) {
+                $gap = "the site says $($r.Total) postings for $name but its list gave $($r.Jobs.Count)"
+                if ($w) { Write-Log "$who`: $gap" 'WARN' }
+            }
+            Write-Log "$who`: $($r.Jobs.Count) of $($r.Total) for $name"
+            foreach ($j in $r.Jobs) { if (-not $seen.ContainsKey($j.Id)) { $seen[$j.Id] = $true; $rows.Add($j) } }
+        }
+    } catch { $why += $_.Exception.Message }
+
+    $out = @()
+    if ($found -eq 0) {
+        # Failover: the site map lists job numbers only, so each posting's page is read.
+        $ids = @()
+        try { $ids = @(& $map) } catch { Write-Log "$who`: the site map failed too ($($_.Exception.Message))" 'WARN' }
+        if ($ids.Count -eq 0) { throw "the postings list failed: $($why -join '; ')" }
+        Write-Log "$who`: the postings list failed ($($why -join '; ')); reading the postings in the site map instead, $([math]::Min(200, $ids.Count)) of $($ids.Count)" 'WARN'
+        $r = Read-TaleoPosting $Src $site @($ids | Select-Object -First 200) $session
+        if ($r.Postings.Count -eq 0) { throw "the postings list failed: $($why -join '; '), and the postings can't be read either" }
+        if ($r.Bad) { Write-Log "$who`: $($r.Bad) posting page(s) had no text to read" 'WARN' }
+        return @($r.Postings)
+    }
+    if ($why.Count) { Write-Log "$who`: NOT COLLECTED this run: $($why -join '; ')" 'WARN' }
+
+    foreach ($j in $rows) {
+        $p = New-Posting -Source 'Taleo' -Company $Src.Company -Title $j.Title -Location $j.Location `
+                 -Url (Get-TaleoLink $site $j.Id) -ReqId "$($site.Name)/$($j.Id)" -Posted $j.Posted -Content ''
+        $out += ($p | Add-Member -NotePropertyName DetailPath -NotePropertyValue $p.Url -PassThru)
+    }
+    if ($gap -and $words.Count -eq 1 -and -not $words[0]) {
+        # Some lists leave out postings that are open, and count more than they serve.
+        # The site map says which, and their own pages are read.
+        $ids = @()
+        try { $ids = @(& $map) } catch { Write-Verbose "no site map to check against: $($_.Exception.Message)" }
+        $extra = @($ids | Where-Object { -not $seen.ContainsKey($_) })
+        if ($ids.Count -eq 0) { Write-Log "$who`: $gap, and there is no site map to check it against" 'WARN' }
+        elseif ($extra.Count -eq 0) { Write-Log "$who`: $gap, which is every posting in the site map" }
+        else {
+            $r = Read-TaleoPosting $Src $site @($extra | Select-Object -First 200) $session
+            $level = if ($extra.Count -gt 200) { 'WARN' } else { 'INFO' }
+            Write-Log "$who`: $gap. The site map has $($extra.Count) more, and $($r.Postings.Count) of them could be read" $level
+            $out += @($r.Postings)
+        }
+    }
+    return $out
+}
+
+function Add-TaleoDetail {
+    <# Text, pay and every place from the posting's own page. The employer's pay
+       fields win over pay found in the text. #>
+    param($Posting)
+    try {
+        $d = ConvertFrom-TaleoPage (Invoke-TaleoText $Posting.DetailPath)
+        if ($null -eq $d) {
+            Write-Log "  detail for $($Posting.Company) / $($Posting.Title) had no posting text in its page" 'WARN'
+        } else {
+            $Posting.Content = $d.Content
+            if ($d.Location) { $Posting.Location = $d.Location }
+            if ($d.Posted -and -not $Posting.Posted) { $Posting.Posted = $d.Posted }
+            $Posting.Pay          = if ($d.Pay) { $d.Pay } else { Get-PayRange $d.Content }
+            $Posting.Degree       = Get-DegreeFlag $Posting.Content
+            $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
+        }
+    } catch {
+        Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
+    }
+    Start-Sleep -Milliseconds $script:Throttle
+}
+
 # ============================================================================
 #  MAIN
 # ============================================================================
@@ -4514,6 +4946,7 @@ foreach ($src in $sources) {
             'SuccessFactors' { $got = @(Get-SuccessFactorsJobs $src) }
             'Oracle'    { $got = @(Get-OracleJobs $src) }
             'Eightfold' { $got = @(Get-EightfoldJobs $src) }
+            'Taleo'     { $got = @(Get-TaleoJobs $src) }
         }
         Write-Log "   $($got.Count) postings"
         $all += $got
@@ -4579,6 +5012,7 @@ if (-not $SkipDetail) {
                 'SuccessFactors' { Add-SuccessFactorsDetail $p }
                 'Oracle'    { Add-OracleDetail    $p }
                 'Eightfold' { Add-EightfoldDetail $p }
+                'Taleo'     { Add-TaleoDetail     $p }
             }
         }
     }

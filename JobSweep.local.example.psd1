@@ -206,6 +206,7 @@ Discovery = @{
 #   SuccessFactors BaseUrl is the employer's own career site, https://jobs.<employer>.com
 #   Oracle      BaseUrl is the career site's address up to and including /sites/<name>
 #   Eightfold   BaseUrl is https://<co>.eightfold.ai or the employer's own address for the site
+#   Taleo       BaseUrl is https://<co>.taleo.net/careersection/<section>
 #
 # Start with five or six employers you would actually work for, confirm the
 # sweep returns their postings, then grow the list.
@@ -286,6 +287,12 @@ Sources = @(
     # to read the whole list, up to 3000. Queries (words to search for) narrows it
     # further, and is optional. Domain is needed only if the site's page can't be read.
     @{ Provider='Eightfold'; Company='Example Coffee'; BaseUrl='https://examplecoffee.eightfold.ai'; Locations=@('Harborview, WM, United States') }
+
+    # ---- Taleo: https://<co>.taleo.net/careersection/<section>
+    # The section is the part of the address before /jobsearch.ftl or /jobdetail.ftl.
+    # An employer can have several (staff, students, internal): use the public one.
+    # Queries (words to search for) is optional and works on newer sections only.
+    @{ Provider='Taleo'; Company='Example Builders'; BaseUrl='https://examplebuilders.taleo.net/careersection/2' }
 )
 
 }

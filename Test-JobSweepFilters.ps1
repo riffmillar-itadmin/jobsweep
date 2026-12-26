@@ -144,6 +144,9 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Get-EightfoldSite','ConvertFrom-EightfoldPage','Repair-EightfoldJson','ConvertTo-EightfoldPlace',
           'ConvertFrom-EightfoldList','ConvertFrom-EightfoldDetail','ConvertFrom-EightfoldSitemap',
           'Get-EightfoldSearch','Get-EightfoldJobs','Add-EightfoldDetail',
+          'Get-TaleoSection','Invoke-TaleoText','ConvertTo-TaleoDate','ConvertTo-TaleoPlace','New-TaleoSearch',
+          'ConvertFrom-TaleoList','Get-TaleoField','Get-TaleoName','ConvertFrom-TaleoHistory','ConvertFrom-TaleoRow',
+          'Get-TaleoPay','ConvertFrom-TaleoPage','Get-TaleoSitemapId','Read-TaleoList','Read-TaleoPosting','Get-TaleoLink','Get-TaleoJobs','Add-TaleoDetail',
           'Get-IcimsForeignLocation','Add-IcimsDetail','ConvertTo-PostedDate')
 $parts = @()
 
@@ -2291,6 +2294,184 @@ $efD = try { $null = Get-EightfoldJobs $efSrc; 'read' } catch { $_.Exception.Mes
 Check 'Eightfold: everything down fails with both reasons' ($efD -like '*list failed: all postings (pcsx: HTTP 500*v2: HTTP 500*') $true
 Remove-Item Function:\Invoke-Html, Function:\Invoke-Utf8Json, Function:\Write-Log
 
+# ---- TALEO, added 1.23.0 -----------------------------------------------------
+# Fictional sections: a newer one that lists postings as JSON, and an older one that
+# keeps them in the page as unnamed values. The page's own script names the values.
+Write-Host "`n-- Taleo: both kinds of section, paging, places, pay, failover --"
+$tlCafe = 'Caf' + [char]0xE9
+$tlRow = { param($id, $title, $place, $when) [pscustomobject]@{ jobId = "9$id"; contestNo = $id; linkedColumn = 0; locationsColumns = @(1); column = @($title, $place, $when) } }
+$tlReply = { param($rows, $total) [pscustomobject]@{ careerSectionUnAvailable = $false; requisitionList = @($rows); pagingData = [pscustomobject]@{ currentPageNo = 1; pageSize = 25; totalCount = $total } } }
+$tlPage1 = & $tlReply @((& $tlRow 'BLD0001' 'Systems &amp; Network Administrator' '["United States-Westmark-Harborview","WM-Brookfield"]' 'Dec 24, 2026'),
+                        (& $tlRow 'BLD0002' 'Endpoint Engineer' '["Multiple Locations"]' '12/03/2026'), (& $tlRow '' 'No number' '["WM-Brookfield"]' 'Dec 1, 2026')) 5
+$tlPage2 = & $tlReply @((& $tlRow 'BLD0002' 'Endpoint Engineer' '["Multiple Locations"]' '12/03/2026'), (& $tlRow 'BLD0003' 'Clerk' '["CA-Ontario-Port Lake"]' '')) 5
+$tlNewHtml = "<html><script>var x = { portalNo: '555000111' };</script></html>"
+
+# The older page's own encoding: values joined by !|!, each percent-encoded, with a
+# backslash before a colon; then HTML-encoded into the field.
+$tlEnc = { param($values) (@($values | ForEach-Object { [uri]::EscapeDataString(([string]$_ -replace ':', '\:')) }) -join '!|!') }
+$tlPageOf = {
+    param($names, $elements, $values, $extra, $markup)
+    $history = 'ftlx0!%24!' + (& $tlEnc $values) + '!%24!x!|!y'
+    "<form><input type=""hidden"" id=""initialHistory"" name=""initialHistory"" value=""$([Net.WebUtility]::HtmlEncode($history))"" />" +
+    '<a href="/careersection/x?portal=555000222">Help</a><input type="hidden" name="csrftoken" value="a&amp;b" /><input type="hidden" name="ftlcompid" value="" /><input type="text" name="keyword" value="no" />' + $extra + $markup +
+    "</form><script>ftl = { _hles: ['other1','other2'], _pars: [], _x: 1 }; y = { _hles: ['$($elements -join "','")'], _hlid: ['$(($names | ForEach-Object { "reqlistitem.$_" }) -join "','")'], _pars: [] };</script>"
+}
+$tlListNames = 'no', 'title', 'contestnumber', 'title', 'basiclocations', 'postingdate'
+$tlOldHtml = & $tlPageOf $tlListNames ('A1', 'A2', 'A3', 'A4', 'A5', 'A6') ('1', "Network: $tlCafe Technician", '000101', '', 'Harborview Terminal', 'Dec 21, 2026, 7:59:00 AM', '2', 'Clerk', '000102', '', 'Westmark-Harborview', 'Dec 14, 2026') '<input type="hidden" name="listRequisition.nbElements" value="3" /><input type="hidden" name="rlPager.currentPage" value="1" />' ''
+$tlAjax = 'ftlx1!$!' + (& $tlEnc ('3', 'Analyst', '000103', '', 'WM-Brookfield', 'Dec 2, 2026')) + '!$!ftlerrors!|!'
+$tlJobNames = 'title', 'contestnumber', 'description', 'primarylocation', 'otherlocations', 'jobschedule', 'postingdate', 'payvalue', 'maximumsalary', 'payfrequencybasis'
+$tlJobIds = 'reqT', 'reqN', 'ID1', 'ID2', 'ID3', 'ID4', 'ID5', 'ID6', 'ID7', 'ID8'
+$tlSpan = { param($label, $ids) "<h2><span class=""subtitle"">$label</span></h2>" + (@($ids | ForEach-Object { "<span id=""requisitionDescriptionInterface.$_"" class=""text""></span>" }) -join '') }
+$tlJobMarkup = (& $tlSpan 'Primary Location' 'ID2') + (& $tlSpan 'Other Locations' 'ID3') + (& $tlSpan 'Schedule' 'ID4') + (& $tlSpan 'Salary' ('ID6', 'ID7', 'ID8')) + (& $tlSpan 'Description' 'ID1')
+$tlJobOf = { param($place, $other, $lo, $hi, $unit) & $tlPageOf $tlJobNames $tlJobIds ('Endpoint Engineer', 'BLD0002', '!*!<p>Run Intune: 100% remote support.</p>', $place, $other, 'Full-time', 'Dec 3, 2026', $lo, $hi, $unit) '' $tlJobMarkup }
+$tlJobHtml = & $tlJobOf 'United States-Westmark-Harborview-12 Pier Street' 'WM-Brookfield' '71,310.25' '96,480.75' 'Yearly'
+$tlMap = "<urlset><url><loc>`nhttps://examplebuilders.taleo.net/careersection/2/jobdetail.ftl?job=BLD0002&amp;lang=en`n</loc></url><url><loc>https://examplebuilders.taleo.net/careersection/2/jobdetail.ftl?lang=en&amp;job=BLD%200004</loc></url><url><loc>https://examplebuilders.taleo.net/careersection/2/jobsearch.ftl</loc></url></urlset>"
+
+$ts = Get-TaleoSection @{ BaseUrl = ' https://ExampleBuilders.taleo.net/careersection/Ex_2/jobsearch.ftl?lang=en ' }
+Check 'Taleo address: page cut off' ('{0}|{1}|{2}' -f $ts.Base, $ts.Name, $ts.Section) 'https://examplebuilders.taleo.net/careersection|examplebuilders|Ex_2'
+$tlBad = foreach ($x in 'http://examplebuilders.taleo.net/careersection/2', 'https://examplebuilders.taleo.net', 'https://examplebuilders.taleo.net/careersection/jobdetail.ftl?job=1', 'https://examplebuilders.taleo.net/careersection/rest/jobboard', 'https://phe.tbe.taleo.net/careersection/2', '') { try { $null = Get-TaleoSection @{ BaseUrl = $x }; 'accepted' } catch { 'refused' } }
+Check 'Taleo bad addresses refused' ($tlBad -join ',') 'refused,refused,refused,refused,refused,refused'
+foreach ($c in @(@('Dec 3, 2026', '2026-12-03'), @('Dec 24, 2026, 10:00:00 PM', '2026-12-24'), @('12/03/2026, 6:00:00 AM', '2026-12-03'), @('Ongoing', ''), @('', ''))) {
+    Check "Taleo date: '$($c[0])'" (ConvertTo-TaleoDate $c[0]) $c[1]
+}
+foreach ($c in @(@('United States-Westmark-Harborview', 'Harborview, Westmark'), @('US-Westmark-Port-Lake', 'Port-Lake, Westmark'), @('WM-Harborview', 'Harborview, WM'),
+                 @('US-Westmark', 'Westmark'), @('Westmark-Harborview', 'Westmark-Harborview'), @('CA-Ontario-Port Lake', 'CA-Ontario-Port Lake'), @('Multiple Locations', ''),
+                 @('Harborview Terminal, Westmark', 'Harborview Terminal, Westmark'), @('WM-Harborview, WM-Brookfield', 'Harborview, WM | Brookfield, WM'))) {
+    Check "Taleo place: $($c[0])" (ConvertTo-TaleoPlace $c[0]) $c[1]
+}
+$tl = ConvertFrom-TaleoList $tlPage1
+Check 'Taleo list: rows with a number' (($tl.Jobs | ForEach-Object Title) -join ', ') 'Systems & Network Administrator, Endpoint Engineer'
+Check 'Taleo list: total, and every row in the step' ('{0}|{1}' -f $tl.Total, $tl.Count) '5|3'
+Check 'Taleo list: every place'        $tl.Jobs[0].Location 'Harborview, Westmark | Brookfield, WM'
+Check 'Taleo list: "Multiple Locations" is no place' $tl.Jobs[1].Location ''
+Check 'Taleo list: both date styles'   ('{0}|{1}' -f $tl.Jobs[0].Posted, $tl.Jobs[1].Posted) '2026-12-24|2026-12-03'
+Check 'Taleo list: other reply is null' ($null -eq (ConvertFrom-TaleoList ([pscustomobject]@{ message = 'no' }))) $true
+Check 'Taleo list: none open'          (ConvertFrom-TaleoList (& $tlReply @() 0)).Jobs.Count 0
+
+$tf = Get-TaleoField $tlOldHtml
+Check 'Taleo form: hidden fields only, decoded' ('{0}|{1}' -f $tf['csrftoken'], $tf.Contains('keyword')) 'a&b|False'
+$tn = Get-TaleoName $tlOldHtml
+Check 'Taleo names: from the list that has them' ('{0}|{1}' -f ($tn.Field -join ','), $tn.Element[0]) 'no,title,contestnumber,title,basiclocations,postingdate|A1'
+$to = @(ConvertFrom-TaleoRow @(ConvertFrom-TaleoHistory $tf['initialHistory'] $tn.Field))
+Check 'Taleo older list: values named' ('{0}|{1}|{2}|{3}' -f $to.Count, $to[0].Id, $to[0].Location, $to[0].Posted) '2|000101|Harborview Terminal|2026-12-21'
+Check 'Taleo older list: colon and accent kept' ($to[0].Title -ceq "Network: $tlCafe Technician") $true
+Check 'Taleo older list: next page reply' (@(ConvertFrom-TaleoRow @(ConvertFrom-TaleoHistory $tlAjax $tn.Field))[0].Title) 'Analyst'
+Check 'Taleo older list: number from the apply link' (@(ConvertFrom-TaleoRow @(@{ title = 'Clerk'; applyemailsubjectapplication = 'Clerk - (Job Number: 000105)' }))[0].Id) '000105'
+Check 'Taleo older list: no names, no rows' (@(ConvertFrom-TaleoHistory $tf['initialHistory'] @()).Count) 0
+
+$td = ConvertFrom-TaleoPage $tlJobHtml
+Check 'Taleo posting: labels, then text' $td.Content ("Primary Location: United States-Westmark-Harborview-12 Pier Street`nOther Locations: WM-Brookfield`nSchedule: Full-time`nSalary: 71,310.25 96,480.75 Yearly`nDescription`nRun Intune: 100% remote support.")
+Check 'Taleo posting: places, street number cut off' $td.Location 'Harborview, Westmark | Brookfield, WM'
+Check 'Taleo posting: pay from its own fields' $td.Pay '$71,310.25 - $96,480.75 per year'
+Check 'Taleo posting: hourly pay'      (ConvertFrom-TaleoPage (& $tlJobOf 'WM-Harborview' '' '31.15' '44.65' 'Hourly')).Pay '$31.15 - $44.65 per hour'
+Check 'Taleo posting: Canadian pay left out' (ConvertFrom-TaleoPage (& $tlJobOf 'CA-Ontario-Port Lake' '' '71,310' '96,480' 'Yearly')).Pay ''
+Check 'Taleo pay: a custom field'      (Get-TaleoPay @{ primarylocation = ''; G1000 = 'Grade 7'; G1001 = '$63,215.00/year' }) '$63,215.00 per year'
+Check 'Taleo pay: zero or a grade is not pay' (Get-TaleoPay @{ payvalue = '0.00'; maximumsalary = 'Grade 7' }) ''
+Check 'Taleo posting: a page with no posting is null' ($null -eq (ConvertFrom-TaleoPage '<html>The job is no longer available</html>')) $true
+Check 'Taleo site map: numbers only, decoded' ((Get-TaleoSitemapId $tlMap) -join ',') 'BLD0002,BLD 0004'
+
+function Invoke-WithRetry { param($Label, $Action) $null = $Label; & $Action }
+function Invoke-WebRequest {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the web cmdlet, so the reader runs with no network.')]
+    param($Uri, $UserAgent, [switch]$UseBasicParsing, $Headers, $WebSession, $Method, $Body, $ContentType, $TimeoutSec, $OperationTimeoutSeconds)
+    $null = $Uri, $UserAgent, $UseBasicParsing, $Headers, $WebSession, $TimeoutSec, $OperationTimeoutSeconds
+    $script:tlSent = "$Method|$ContentType"
+    # The body comes back as sent, so the test covers the bytes in both directions.
+    $b = if ($Body) { [byte[]]$Body } else { [Text.Encoding]::UTF8.GetBytes($tlCafe) }
+    [pscustomobject]@{ Content = [Text.Encoding]::GetEncoding(28591).GetString($b); RawContentStream = [IO.MemoryStream]::new($b) }
+}
+Check 'Taleo fetch: accents kept'      ((Invoke-TaleoText 'https://examplebuilders.taleo.net/x') -ceq $tlCafe) $true
+Check 'Taleo fetch: JSON body sent as UTF-8' ((Invoke-TaleoText 'https://examplebuilders.taleo.net/x' -Body "{$tlCafe}") -ceq "{$tlCafe}" -and $script:tlSent -eq 'Post|application/json') $true
+$null = Invoke-TaleoText 'https://examplebuilders.taleo.net/x' -Body 'a=b'
+Check 'Taleo fetch: a form is sent as a form' $script:tlSent 'Post|application/x-www-form-urlencoded'
+Remove-Item Function:\Invoke-WebRequest, Function:\Invoke-WithRetry
+
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:tlCalls = @(); $script:tlMode = 'new'
+function Invoke-TaleoText { param([string]$Uri, [string]$Body, $WebSession)
+    $null = $WebSession
+    $script:tlCalls += "$Uri $Body"
+    if ($Uri -like '*/sitemap.jss*') { if ($script:tlMode -in 'alldead', 'gapnomap') { throw 'HTTP 503 from the fake site map' } else { return $tlMap } }
+    if ($Uri -like '*/jobdetail.ftl*') { if ($Uri -like '*job=BLD0002&*' -and $script:tlMode -ne 'mapdead') { return $tlJobHtml } else { return '<html>gone</html>' } }
+    if ($Uri -like '*/jobsearch.ftl*') {
+        if ($script:tlMode -in 'dead', 'alldead', 'mapdead') { return '<html>Career Section Unavailable</html>' }
+        if ($script:tlMode -like 'old*') { return $tlOldHtml }
+        return $tlNewHtml
+    }
+    if ($Uri -like '*/jobsearch.ajax') { if ($script:tlMode -eq 'oldshort') { throw 'HTTP 502 from the fake list' } else { return $tlAjax } }   # asked again, the last page again
+    $page = [int]($Body | ConvertFrom-Json).pageNo
+    if ($script:tlMode -like 'gap*') { if ($page -eq 1) { return ((& $tlReply $tlPage1.requisitionList[0] 40) | ConvertTo-Json -Depth 5) } else { return ((& $tlReply @() 40) | ConvertTo-Json -Depth 5) } }
+    if ($script:tlMode -eq 'stuck') { return ($tlPage1 | ConvertTo-Json -Depth 5) }
+    if ($page -eq 1) { return ($tlPage1 | ConvertTo-Json -Depth 5) }
+    if ($script:tlMode -eq 'short') { throw 'HTTP 502 from the fake list' }
+    return ($tlPage2 | ConvertTo-Json -Depth 5)
+}
+$script:Throttle = 0
+Set-Variable -Name TaleoMax -Value 3000   # read by the reader through dynamic scope
+$tlWarn = { param($like) @($script:testLog | Where-Object { $_ -like "[[]WARN]*$like*" }).Count }
+$tlSrc = @{ Company = 'Example Builders'; BaseUrl = 'https://examplebuilders.taleo.net/careersection/2' }
+$t1 = @(Get-TaleoJobs $tlSrc)
+Check 'Taleo: both pages, once each'   (($t1 | ForEach-Object ReqId) -join ',') 'examplebuilders/BLD0001,examplebuilders/BLD0002,examplebuilders/BLD0003'
+Check 'Taleo: the page''s portal number asked' (@($script:tlCalls | Where-Object { $_ -like '*searchjobs[?]lang=en&portal=555000111 *' }).Count) 2
+Check 'Taleo: link names the section'  $t1[0].Url 'https://examplebuilders.taleo.net/careersection/2/jobdetail.ftl?job=BLD0001&lang=en'
+Check 'Taleo: no warnings'             (& $tlWarn '') 0
+Check 'Taleo: applied list matches the id column' (Test-AppliedPosting $t1[0] (Read-AppliedList 'Taleo|examplebuilders/BLD0001')) $true
+Add-TaleoDetail $t1[1]
+Check 'Taleo detail: text, pay and places filled' ('{0}|{1}|{2}' -f $t1[1].Pay, $t1[1].Location, ($t1[1].Content -like '*Run Intune*')) '$71,310.25 - $96,480.75 per year|Harborview, Westmark | Brookfield, WM|True'
+Add-TaleoDetail $t1[2]
+Check 'Taleo detail: an empty page is a warning, row kept' ('{0}|{1}' -f (& $tlWarn 'Example Builders / Clerk had no posting text'), $t1[2].Location) '1|CA-Ontario-Port Lake'
+$script:tlCalls = @(); $script:testLog = @()
+$null = Get-TaleoJobs @{ Company = 'Example Builders'; BaseUrl = $tlSrc.BaseUrl; Queries = @('network', 'systems') }
+Check 'Taleo: words sent, one search each' (@($script:tlCalls | Where-Object { $_ -match '"KEYWORD":"(network|systems)"' }).Count) 4
+$script:tlMode = 'short'
+Check 'Taleo: later page fails, rows kept and warned' ('{0}|{1}' -f @(Get-TaleoJobs $tlSrc).Count, (& $tlWarn 'stopped at 2 of 5')) '2|1'
+$script:tlMode = 'stuck'; $script:testLog = @()
+Check 'Taleo: a list that does not move on ends' ('{0}|{1}' -f @(Get-TaleoJobs $tlSrc).Count, (& $tlWarn 'did not move on from page 2')) '2|1'
+$script:tlMode = 'new'; $script:testLog = @(); Set-Variable -Name TaleoMax -Value 3
+Check 'Taleo: over the limit is a warning' ('{0}|{1}' -f @(Get-TaleoJobs $tlSrc).Count, (& $tlWarn 'only the newest 2 read -- add Queries')) '2|1'
+Set-Variable -Name TaleoMax -Value 3000
+$script:tlMode = 'old'; $script:testLog = @(); $script:tlCalls = @()
+$t2 = @(Get-TaleoJobs @{ Company = 'Example Builders'; BaseUrl = $tlSrc.BaseUrl; Queries = @('network') })
+Check 'Taleo older section: both pages' (($t2 | ForEach-Object ReqId) -join ',') 'examplebuilders/000101,examplebuilders/000102,examplebuilders/000103'
+$tlSentForm = @($script:tlCalls | Where-Object { $_ -like '*jobsearch.ajax*' })
+Check 'Taleo older section: its form sent back, from page 1' ($tlSentForm.Count -eq 1 -and $tlSentForm[0] -like '*csrftoken=a%26b*rlPager.currentPage=1*' -and $tlSentForm[0] -notlike '*initialHistory*') $true
+Check 'Taleo older section: 100 rows, by date' ($tlSentForm[0] -like '*listRequisition.size=100*' -and $tlSentForm[0] -like '*dropListSize=100*' -and $tlSentForm[0] -like '*dropSortBy=10*') $true
+# The first live run got HTTP 500: the form's own empty ftlcompid went out beside the one added.
+$tlNamesSent = @(($tlSentForm[0] -split ' ', 2)[1] -split '&' | ForEach-Object { ($_ -split '=')[0] })
+Check 'Taleo older section: no field sent twice' ('{0}|{1}' -f ($tlNamesSent.Count - @($tlNamesSent | Select-Object -Unique).Count), ($tlSentForm[0] -like '*ftlcompid=rlPager*')) '0|True'
+Check 'Taleo older section: Queries not used, and said so' ('{0}|{1}' -f (& $tlWarn ''), @($script:testLog | Where-Object { $_ -like '*Queries is not used*' }).Count) '0|1'
+$script:tlMode = 'oldshort'; $script:testLog = @()
+Check 'Taleo older section: page 2 fails, rows kept and warned' ('{0}|{1}' -f @(Get-TaleoJobs $tlSrc).Count, (& $tlWarn 'stopped at 2 of 3')) '2|1'
+$script:tlMode = 'old'; $script:testLog = @(); $tlKeep = $tlOldHtml; $tlOldHtml = $tlOldHtml -replace 'nbElements" value="3"', 'nbElements" value="5"'
+Check 'Taleo older section: the last page again is the end' ('{0}|{1}' -f @(Get-TaleoJobs $tlSrc).Count, (& $tlWarn '')) '3|0'
+$tlOldHtml = $tlKeep
+$script:tlMode = 'gap'; $script:testLog = @()
+$t4 = @(Get-TaleoJobs $tlSrc)
+Check 'Taleo: postings the list leaves out come from the site map' ('{0}|{1}|{2}' -f (($t4 | ForEach-Object ReqId) -join ','), (& $tlWarn ''), @($script:testLog | Where-Object { $_ -like '*site map has 2 more, and 1 of them could be read*' }).Count) 'examplebuilders/BLD0001,examplebuilders/BLD0002|0|1'
+$script:testLog = @()
+$null = Get-TaleoJobs @{ Company = 'Example Builders'; BaseUrl = $tlSrc.BaseUrl; Queries = @('network') }
+Check 'Taleo: a short word search is a warning, not a site map read' (& $tlWarn 'says 40 postings for network but its list gave 1') 1
+$script:tlMode = 'gapnomap'; $script:testLog = @()
+Check 'Taleo: short list and no site map is a warning' ('{0}|{1}' -f @(Get-TaleoJobs $tlSrc).Count, (& $tlWarn 'no site map to check it against')) '1|1'
+$script:tlMode = 'dead'; $script:testLog = @()
+$t3 = @(Get-TaleoJobs $tlSrc)
+Check 'Taleo failover: list down, postings read from the site map' ('{0}|{1}|{2}|{3}' -f $t3.Count, $t3[0].Title, $t3[0].Pay, (& $tlWarn 'section is unavailable); reading the postings in the site map')) '1|Endpoint Engineer|$71,310.25 - $96,480.75 per year|1'
+Check 'Taleo failover: a posting with no text is warned, no second read' ('{0}|{1}' -f (& $tlWarn '1 posting page(s) had no text'), ($t3[0].PSObject.Properties.Name -contains 'DetailPath')) '1|False'
+$script:tlMode = 'mapdead'; $tlMap = $tlMap -replace '</urlset>', '<loc>https://examplebuilders.taleo.net/careersection/2/jobdetail.ftl?job=BLD0005</loc></urlset>'
+$tlD = try { $null = Get-TaleoJobs $tlSrc; 'read' } catch { $_.Exception.Message }
+Check 'Taleo: postings unreadable too fails loudly' ($tlD -like "*unavailable, and the postings can't be read either") $true
+$script:tlMode = 'alldead'
+$tlD = try { $null = Get-TaleoJobs $tlSrc; 'read' } catch { $_.Exception.Message }
+Check 'Taleo: everything down fails with the reason' $tlD 'the postings list failed: Taleo says the career section is unavailable'
+Remove-Item Function:\Invoke-TaleoText, Function:\Write-Log
+
 # ---- POSTED DATES, added 1.17.3 ----------------------------------------------
 # PowerShell 7 turns ISO timestamps into DateTime while parsing JSON, and a
 # DateTime in a string prints in US format with a time. ADP, Greenhouse and
@@ -2506,7 +2687,7 @@ $needs = @{
     Greenhouse = @('Token'); Lever = @('Token'); Workday = @('WdHost', 'Tenant', 'Site'); iCIMS = @('BaseUrl')
     UltiPro = @('Tenant', 'BoardId'); ADP = @('Cid', 'CcId'); Dayforce = @('Namespace'); Microsoft = @('Queries')
     Rippling = @('Board'); Paylocity = @('BoardId'); ApplicantPro = @('Tenant'); SmartRecruiters = @('Board'); Ashby = @('Board')
-    Jobvite = @('Board'); SuccessFactors = @('BaseUrl'); Oracle = @('BaseUrl'); Eightfold = @('BaseUrl')
+    Jobvite = @('Board'); SuccessFactors = @('BaseUrl'); Oracle = @('BaseUrl'); Eightfold = @('BaseUrl'); Taleo = @('BaseUrl')
 }
 $badSrc = @()
 foreach ($s in @($Config.Sources)) {
@@ -2539,6 +2720,9 @@ foreach ($s in @($Config.Sources)) {
     }
     if ([string]$s.Provider -eq 'Eightfold') {
         try { $null = Get-EightfoldSite $s } catch { $badSrc += "$($s.Company) (Eightfold): $($_.Exception.Message)" }
+    }
+    if ([string]$s.Provider -eq 'Taleo') {
+        try { $null = Get-TaleoSection $s } catch { $badSrc += "$($s.Company) (Taleo): $($_.Exception.Message)" }
     }
 }
 Check 'every source has its keys'  ($badSrc -join '; ')  ''
@@ -2615,6 +2799,10 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'Eightfold search on an own address' (& $u 'https://apply.coffee.example.com/careers?start=0&domain=coffee.example.com') "@{ Provider='Eightfold'; BaseUrl='https://apply.coffee.example.com' }"
     Check 'Eightfold company site is not a board' (& $u 'https://www.eightfold.ai/careers/') 'none'
     Check 'plain careers page is not Eightfold' (& $u 'https://www.example.com/careers?team=it') 'none'
+    Check 'Taleo posting'              (& $u 'https://ExampleBuilders.taleo.net/careersection/Ex_2/jobdetail.ftl?job=BLD0001&lang=en') "@{ Provider='Taleo'; BaseUrl='https://examplebuilders.taleo.net/careersection/Ex_2' }"
+    Check 'Taleo posting with no section' (& $u 'https://examplebuilders.taleo.net/careersection/jobdetail.ftl?job=BLD0001') 'none'
+    Check 'Taleo list service is not a section' (& $u 'https://examplebuilders.taleo.net/careersection/rest/jobboard/searchjobs') 'none'
+    Check 'Taleo Business Edition is not read' (& $u 'https://phe.tbe.taleo.net/careersection/2/jobsearch.ftl') 'none'
     Check 'Microsoft keeps its own provider' (& $u 'https://apply.careers.microsoft.com/careers/job/1970393556000001') 'none'
     Check 'plain search page is not SuccessFactors' (& $u 'https://www.example.com/search/?q=jobs') 'none'
     Check 'SuccessFactors posting under a brand' (& $u 'https://jobs.energy.example.com/ExampleGas/job/Harborview-Analyst-WM/1400000101/') "@{ Provider='SuccessFactors'; BaseUrl='https://jobs.energy.example.com' }"
@@ -2644,6 +2832,7 @@ if (Test-Path -LiteralPath $scoutPath) {
     Check 'key: Jobvite board'         (Get-SourceKey @{ Provider='Jobvite'; Board='ExampleLaw' }) 'jobvite|examplelaw'
     Check 'key: Oracle site'           (Get-SourceKey @{ Provider='Oracle'; BaseUrl='https://careers.hospital.example.com/en/sites/JobSearch/' }) 'oracle|https://careers.hospital.example.com/en/sites/jobsearch'
     Check 'key: Eightfold site'        (Get-SourceKey @{ Provider='Eightfold'; BaseUrl='https://ExampleCoffee.eightfold.ai/' }) 'eightfold|https://examplecoffee.eightfold.ai'
+    Check 'key: Taleo section'         (Get-SourceKey @{ Provider='Taleo'; BaseUrl='https://ExampleBuilders.taleo.net/careersection/2/' }) 'taleo|https://examplebuilders.taleo.net/careersection/2'
     Check 'key: SuccessFactors site'   (Get-SourceKey @{ Provider='SuccessFactors'; BaseUrl='https://Jobs.energy.example.com/' }) 'successfactors|https://jobs.energy.example.com'
     Check 'key: ADP MyJobs site'       (Get-SourceKey @{ Provider='ADP'; MyJobs='ExampleCareers' }) 'adp|myjobs|examplecareers'
     Check 'key: ADP WorkforceNow cid'  (Get-SourceKey @{ Provider='ADP'; Cid='00000000-0000-0000-0000-00000000000A'; CcId='19000101_000001' }) 'adp|00000000-0000-0000-0000-00000000000a'
@@ -2888,6 +3077,10 @@ if ((Test-Path -LiteralPath $scoutPath) -and (Get-Command Get-EmployerNameKey -E
     Check 'ATS: Eightfold site on an own address' ('{0} {1} {2}' -f $b.Kind, $b.Ats, $b.Src.BaseUrl) 'supported Eightfold https://apply.coffee.example.com'
     $b = Find-AtsReference '<a href="https://www.eightfold.ai/privacy">Privacy</a>' 'https://x.example.org/careers'
     Check 'ATS: Eightfold link that is no board' ('{0} {1}' -f $b.Kind, ($b.Ats -like 'Eightfold*')) 'unsupported True'
+    $b = Find-AtsReference '<a href="https://examplebuilders.taleo.net/careersection/2/jobsearch.ftl?lang=en&amp;x=1">Jobs</a>' 'https://x.example.org/careers'
+    Check 'ATS: Taleo section'          ('{0} {1} {2}' -f $b.Kind, $b.Ats, $b.Src.BaseUrl) 'supported Taleo https://examplebuilders.taleo.net/careersection/2'
+    $b = Find-AtsReference '<a href="https://phe.tbe.taleo.net/phe01/ats/careers/jobSearch.jsp">Jobs</a>' 'https://x.example.org/careers'
+    Check 'ATS: Taleo Business Edition' ('{0} {1}' -f $b.Kind, $b.Ats) 'unsupported Taleo Business Edition'
     Check 'ATS: Jobvite link with no board' ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Jobvite (no board name in the link)'
     $a = Find-AtsReference '<a href="https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=EXAMPLE">Apply</a>' 'https://x.example.org/careers'
     Check 'ATS: unsupported named'      ('{0} {1}' -f $a.Kind, $a.Ats) 'unsupported Paycom'
@@ -2956,6 +3149,8 @@ if (Test-Path -LiteralPath $scoutPath) {
             '*/search/*'   { if ($e2e.Feed) { '<html></html>' } else { $sfList1 } }
             '*/sitemap.xml' { $sfFeed }
             '*/en/sites/*' { $orHtml }
+            '*/careersection/2/jobsearch.ftl*' { $tlNewHtml }
+            '*/careersection/9/jobsearch.ftl*' { $tlOldHtml }
             'https://apply.coffee.example.com/careers' { $efHtml }
             '*/careers'    { '<link rel="stylesheet" href="//rmkcdn.successfactors.com/0a1b2c3d/x.css" /><p>Careers at Example Energy</p>' }
             default        { throw "HTTP 404 from the fake site $Uri" }
@@ -2965,9 +3160,10 @@ if (Test-Path -LiteralPath $scoutPath) {
     function Invoke-RestMethod {
         [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
             Justification = 'Test stand-in for the web cmdlet, so the scout runs with no network.')]
-        param($Uri, $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds)
-        $null = $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds
+        param($Uri, $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $Body, $ContentType)
+        $null = $Method, $UserAgent, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $ContentType
         $e2e.Calls += [string]$Uri
+        if ([string]$Uri -like 'https://examplebuilders.taleo.net/*portal=555000111' -and $Body -like '*"pageNo":1*') { return $tlPage1 }
         if ([string]$Uri -like 'https://apply.coffee.example.com/api/pcsx/*') { throw 'HTTP 403 from the fake API' }
         if ([string]$Uri -like 'https://apply.coffee.example.com/api/apply/v2/jobs[?]domain=coffee.example.com&*') { return $efV2 }
         if ([string]$Uri -notlike 'https://abcd.fa.us2.oraclecloud.com/*siteNumber=CX_3002,*') { throw "HTTP 404 from the fake API $Uri" }
@@ -3005,6 +3201,14 @@ if (Test-Path -LiteralPath $scoutPath) {
         $e2e.Robots = "User-agent: *`nDisallow: /`nAllow: /careers"; $e2e.Calls = @()
         $e = & $e2eRun @{ Url = 'https://apply.coffee.example.com/careers/job/481000000001' }
         Check 'scout run: Eightfold list blocked by robots, not asked' ('{0}|{1}|{2}' -f $e.Status, $e.Note, @($e2e.Calls | Where-Object { $_ -like '*/api/*' }).Count) 'no answer|the postings list is blocked by robots|0'
+        $e2e.Robots = ''
+        $e = & $e2eRun @{ Url = 'https://examplebuilders.taleo.net/careersection/2/jobdetail.ftl?job=BLD0001' }
+        Check 'scout run: Taleo newer section' ('{0}|{1}|{2}' -f $e.Status, $e.Postings, $e.Entry) "new|5|@{ Provider='Taleo'; Company='examplebuilders.taleo.net'; BaseUrl='https://examplebuilders.taleo.net/careersection/2' }"
+        $e = & $e2eRun @{ Url = 'https://examplebuilders.taleo.net/careersection/9/jobsearch.ftl' }
+        Check 'scout run: Taleo older section' ('{0}|{1}|{2}' -f $e.Status, $e.Postings, $e.Note) 'new|3|titles from the first 2 only'
+        $e2e.Robots = "User-agent: *`nDisallow: /careersection/rest/"; $e2e.Calls = @()
+        $e = & $e2eRun @{ Url = 'https://examplebuilders.taleo.net/careersection/2/jobsearch.ftl' }
+        Check 'scout run: Taleo list blocked by robots, not asked' ('{0}|{1}' -f $e.Note, @($e2e.Calls | Where-Object { $_ -like '*/rest/*' }).Count) 'the postings list is blocked by robots|0'
         $e2e.Robots = ''
         $csv = Join-Path $e2eDir 'employers.csv'
         "company,website,careers_url,city`nExample Energy,,https://jobs.energy.example.com/careers,Harborview" | Set-Content -LiteralPath $csv

@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1260 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1337 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -209,7 +209,7 @@ one.
 ## Supported providers
 
 Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP (WorkforceNow and MyJobs), Dayforce, Rippling,
-Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), SAP SuccessFactors (career sites on the employer's own address), Oracle Cloud HCM (career sites, through their REST API), Eightfold (career sites, through their search API), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
+Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), SAP SuccessFactors (career sites on the employer's own address), Oracle Cloud HCM (career sites, through their REST API), Eightfold (career sites, through their search API), Oracle Taleo (career sections), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
 tenant or board ID for each.
 
 ## Finding new sources
@@ -252,6 +252,9 @@ number from the page, because the name in the address isn't always that number.
 For an Eightfold career site, give any URL on `<co>.eightfold.ai/careers`, or a
 posting (`/careers/job/<number>`) on the employer's own address. Add `Locations`
 to the line it prints when the employer is a large one.
+For an Oracle Taleo career section, give any URL that contains
+`/careersection/<section>/`. A posting link without the section names no list.
+Taleo Business Edition (`tbe.taleo.net`) is another product and isn't read.
 The older Dayforce form, `usNN.dayforcehcm.com/CandidatePortal/<lang>/<namespace>`,
 is read as the same board on `jobs.dayforcehcm.com`.
 
@@ -374,7 +377,7 @@ summary still prints.
 
 ```text
 ########################################################################
-##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2520  Fail 0  Skip 0
+##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2674  Fail 0  Skip 0
 ########################################################################
 Target:  .\Invoke-JobSweep.ps1
 Run:     2026-11-19 09:15
@@ -382,11 +385,11 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1260    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1260    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1337    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1337    0       0 PASS
 
 ########################################################################
-##  RESULT: PASS  (Pass 2520  Fail 0  Skip 0)
+##  RESULT: PASS  (Pass 2674  Fail 0  Skip 0)
 ########################################################################
 ```
 
@@ -425,6 +428,23 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.0** (2026-12-25): an Oracle Taleo provider.
+  - Taleo career sections are read, with the date, place, full text and the pay from
+    the employer's own fields. Profile key: `BaseUrl`,
+    `https://<co>.taleo.net/careersection/<section>`.
+  - Newer sections list their postings as JSON. Older ones keep them in the page and
+    send the rest, 100 at a time, when its form is sent back. The collector finds out which it has.
+  - `Queries` is optional and works on newer sections only. The newest 3,000 postings
+    are read, with a warning if there are more.
+  - A place given as "Multiple Locations" is left blank, so the location screen keeps
+    the posting, and its own page then names every place.
+  - A list can count more postings than it serves. The site map then shows which ones
+    are missing, and up to 200 are read from their own pages.
+  - Failover: when the list is down, the section's site map gives the job numbers and
+    up to 200 postings are read from their own pages.
+  - The scout and the careers-page finder recognise a career section. Taleo Business
+    Edition is another product, and the finder reports it as not read.
+  - 77 new regression cases (1337).
 - **1.22.1** (2026-12-25): three pay wordings are read that used to leave Pay blank,
   for every provider.
   - "between $72,000 and $138,000 per year", and a range in plain numbers with the
@@ -492,7 +512,7 @@ decide what ships.
     still unsupported, because it doesn't name the career site.
   - The regression suite now also runs the whole scout script against a fake
     site, not only its functions one by one.
-  - 71 new regression cases (1140).
+  - 77 new regression cases (1140).
 - **1.19.0** (2026-12-25): a Jobvite provider.
   - Jobvite boards (`jobs.jobvite.com/<Board>`) are read from the board's public
     search pages, following its Next link, and the postings read are checked
