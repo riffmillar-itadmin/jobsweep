@@ -247,6 +247,9 @@
     read from whichever of its two list addresses the site answers on, narrowed by
     Locations and Queries, with the site map as failover; the scout and finder
     recognise it.
+    1.22.1 (2026-12-25): Get-PayRange reads "between $X and $Y" and a range in plain
+    numbers with USD, both only after a pay word in the same sentence, and an hourly
+    "pay scale" with no unit.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -279,7 +282,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.22.0'
+$JobSweepVersion = '1.22.1'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1059,7 +1062,7 @@ function Get-PayRange {
     if ($m.Success) { return (($m.Groups[3].Value -replace '\s+', ' ').Trim() + ' per hour') }
 
     # 5. labelled pay range, cents, no unit: "Pay Range is $21.40-$33.80" (the unit is inferred later)
-    $m = [regex]::Match($Text, '(?i)\bpay (range|rate)\b[^$\d]{0,20}(\$\s?\d{1,3}\.\d{2}' + $dash + '\$?\s?\d{1,3}\.\d{2})(?!\s*(co-?pays?|deductibles?)\b)')
+    $m = [regex]::Match($Text, '(?i)\bpay (range|rate|scale)\b[^$\d]{0,40}(\$\s?\d{1,3}\.\d{2}' + $dash + '\$?\s?\d{1,3}\.\d{2})(?!\s*(co-?pays?|deductibles?)\b)')
     if ($m.Success) { return ($m.Groups[2].Value -replace '\s+', ' ').Trim() }
 
     # 6. minimum and maximum on separate labelled lines (Workday "Pay Range Minimum:", iCIMS "Min / Max")
@@ -1069,6 +1072,26 @@ function Get-PayRange {
         $unit = $m.Groups['loUnit'].Value + ' ' + $m.Groups['hiUnit'].Value
         $unit = if ($unit -match '(?i)hr') { ' per hour' } elseif ($unit -match '(?i)yr|annual') { ' per year' } else { '' }
         return ('${0} - ${1}{2}' -f $m.Groups['lo'].Value, $m.Groups['hi'].Value, $unit)
+    }
+
+    # 7 and 8, added 1.22.1: "base pay will be between $72,000 and $138,000 per year" and
+    # "salary range is 98,000 - 121,000 USD". Budgets and revenue are written the same way,
+    # so both need a pay word earlier in the same sentence.
+    $word = '(?i)\b(?:pay|salary|salaries|wages?|compensation|earnings|hourly rate)\b[^$.!?;\d]{0,80}?'
+    $num  = { param($n) '(?<' + $n + '>\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{2,3}(?:\.\d)?k\b|\d{1,3}(?:\.\d{2})?(?![\d,]))' }
+    $unitAfter = '(?:\s*USD\b)?\s*(?<unit>per (?:hour|year|annum)\b|an hour\b|a year\b|hourly\b|annually\b|/ ?(?:hr|hour|yr|year)\b)?'
+    foreach ($p in @(
+        ($word + 'between\s+(?:USD\s*)?\$\s?' + (& $num 'lo') + '(?:\s*USD)?\s+and\s+(?:USD\s*)?\$?\s?' + (& $num 'hi') + $unitAfter),
+        ($word + '(?:USD\s*' + (& $num 'lo') + $dash + (& $num 'hi') + '|' + (& $num 'lo') + '(?:\s*USD)?' + $dash + (& $num 'hi') + '(?=\s*USD\b))' + $unitAfter)
+    )) {
+        $m = [regex]::Match($Text, $p)
+        if (-not $m.Success) { continue }
+        $lo = $m.Groups['lo'].Value; $hi = $m.Groups['hi'].Value
+        $hour = $m.Groups['unit'].Value -match '(?i)h(ou)?r'
+        # A figure under 1,000 is an hourly rate only when the posting says so.
+        if (-not $hour -and "$lo $hi" -match '(?i)(^| )\d{1,3}(\.\d{2})?( |$)') { continue }
+        $unit = if ($hour) { ' per hour' } elseif ($m.Groups['unit'].Value) { ' per year' } else { '' }
+        return ('${0} - ${1}{2}' -f $lo, $hi, $unit)
     }
     return ''
 }
@@ -3521,7 +3544,7 @@ function ConvertFrom-JobviteList {
 function ConvertTo-JobvitePay {
     <# A pay range from the posting's baseSalary, or '' when the fields are blank.
        Some employers enter an hourly rate and leave the unit at "Annually"
-       ("24.08 - 36.12 Annually"), so a yearly top under 300 is read as hourly. Pure. #>
+       ("23.15 - 34.65 Annually"), so a yearly top under 300 is read as hourly. Pure. #>
     param($Min, $Max, [string]$Unit, [string]$Currency)
     $top = 0.0
     $t = if ([string]$Max) { [string]$Max } else { [string]$Min }
@@ -4229,7 +4252,7 @@ function ConvertFrom-EightfoldDetail {
         $lines += "${label}: $value"
         # A field for Canada gives Canadian dollars, so it is shown but not used as pay.
         if (-not $pay -and $label -match '(?i)pay|salary|compensation|wage' -and $label -notmatch '(?i)canad') {
-            # "20.25 to 22.99 USD" and "97,100-161,800" have no dollar sign, so they are
+            # "19.75 to 23.40 USD" and "91,500-148,200" have no dollar sign, so they are
             # written the usual way. Bare numbers need cents or thousands: "5-7" is a grade.
             $m = [regex]::Match($value, '^\$?\s*([\d,]+(?:\.\d+)?)\s*(?:to|-)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*(USD\b|$)')
             if ($m.Success -and ($m.Groups[3].Value -or ($m.Groups[1].Value -match '\.\d\d$|,\d{3}' -and $m.Groups[2].Value -match '\.\d\d$|,\d{3}'))) {
