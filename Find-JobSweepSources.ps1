@@ -11,7 +11,7 @@
       1. works out the provider and its keys from a careers URL
          (Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP WorkforceNow and MyJobs, Dayforce,
          Rippling, Paylocity, ApplicantPro, SmartRecruiters, Ashby, Jobvite,
-         SuccessFactors, Oracle, Eightfold)
+         SuccessFactors, Oracle, Eightfold, Taleo)
       2. or, given only a company name, guesses the slug and probes the providers
          that can be probed by name (Greenhouse, Lever, Dayforce, Rippling)
       3. checks that the board answers, counts its postings, and counts the titles
@@ -248,6 +248,12 @@ function ConvertFrom-CareersUrl {
     if (-not $m.Success) { $m = [regex]::Match($u, '(?i)^https?://((?![a-z0-9.-]*\bmicrosoft\.com)[a-z0-9.-]+\.[a-z]{2,})/careers(?:/job/\d{8,}(?:[-/?#]|$)|/?\?(?:[^#]*&)?domain=[\w-]+\.)') }
     if ($m.Success) { return @{ Provider = 'Eightfold'; BaseUrl = ('https://' + $m.Groups[1].Value.ToLower()) } }
 
+    # Taleo (1.23.0): any page of a career section, on taleo.net or the employer's own
+    # address. A posting link can leave the section out (/careersection/jobdetail.ftl),
+    # and that names no list. Taleo Business Edition (tbe.taleo.net) is another product.
+    $m = [regex]::Match($u, '(?i)^https?://((?![a-z0-9.-]*\btbe\.taleo\.net)[a-z0-9.-]+\.[a-z]{2,})(?::443)?/careersection/(?!rest/)([\w-]+)(?:/|[?#]|$)')
+    if ($m.Success) { return @{ Provider = 'Taleo'; BaseUrl = ('https://' + $m.Groups[1].Value.ToLower() + '/careersection/' + $m.Groups[2].Value) } }
+
     # SuccessFactors (1.20.0): the career site is on the employer's own address, so
     # only its path tells: a posting at /job/<slug>/<long id>/, with a brand in front
     # or a newer <id>-<locale> on some sites, or a search page with the platform's
@@ -301,6 +307,7 @@ function Get-SourceKey {
         'SuccessFactors' { return 'successfactors|' + (& $g 'BaseUrl') }
         'Oracle'     { return 'oracle|' + (& $g 'BaseUrl') }
         'Eightfold'  { return 'eightfold|' + (& $g 'BaseUrl') }
+        'Taleo'      { return 'taleo|' + (& $g 'BaseUrl') }
         default      { return ([string]$Src.Provider).ToLower() + '|' + (& $g 'Company') }
     }
 }
@@ -342,7 +349,8 @@ function Get-UnsupportedAtsHost {
     return [ordered]@{
         'Jobvite (no board name in the link)' = '\b(app|hire|www|careers)\.jobvite\.com'
         'Paycom'           = 'paycomonline\.(net|com)'
-        'Taleo'            = 'taleo\.net'
+        'Taleo Business Edition' = '\btbe\.taleo\.net'
+        'Taleo (career section not in the link)' = 'taleo\.net'
         'Oracle Cloud HCM (career site address not in the link)' = 'oraclecloud\.com/hcmUI'
         'SuccessFactors (career site address not in the link)' = 'successfactors\.(com|eu)|\bsapsf\.(com|eu)|jobs\.sap\.com'
         'BrassRing'        = 'brassring\.com'
@@ -712,6 +720,36 @@ function Invoke-SourceProbe {
                     }
                 }
             }
+            'Taleo' {
+                # The search page is either a newer one, which names a portal number for the
+                # list, or an older one that carries its first rows. The collector's own
+                # readers are used for both. It may be the employer's own host, so
+                # robots.txt is checked for the list as well.
+                $c = Invoke-PageRequest "$($Src.BaseUrl)/jobsearch.ftl?lang=en"
+                $portal = [regex]::Match($c.Html, '(?i)\bportalNo["'']?\s*:\s*["'']?(\d{6,})').Groups[1].Value
+                $form = Get-TaleoField $c.Html
+                $site = [string]$Src.BaseUrl -replace '(?i)/careersection/.*$', ''
+                if (-not $c.Ok) { $r.Note = "no answer: $($c.Note)" }
+                elseif ($c.Html -match '(?i)career section unavailable') { $r.Note = 'Taleo says the career section is unavailable' }
+                elseif ($portal) {
+                    $ask = "/careersection/rest/jobboard/searchjobs?lang=en&portal=$portal"
+                    if (-not (Test-RobotsAllowed $script:RobotsCache[$site] $ask)) { $r.Note = 'the postings list is blocked by robots' }
+                    else {
+                        $l = ConvertFrom-TaleoList (Invoke-ScoutRequest "$site$ask" -Method Post -Headers @{ tz = 'GMT-08:00' } -Body (New-TaleoSearch))
+                        if ($null -eq $l) { $r.Note = 'the postings list did not answer' }
+                        else { $r.Answered = $true; $r.Postings = $l.Total; $r.Titles = @($l.Jobs | ForEach-Object { $_.Title }) }
+                    }
+                }
+                elseif (-not $form.Contains('initialHistory')) { $r.Note = 'the page is not a Taleo job search' }
+                else {
+                    $rows = @(ConvertFrom-TaleoRow @(ConvertFrom-TaleoHistory $form['initialHistory'] (Get-TaleoName $c.Html).Field))
+                    $n = 0
+                    if ($form.Contains('listRequisition.nbElements')) { $null = [int]::TryParse($form['listRequisition.nbElements'], [ref]$n) }
+                    if ($n -gt 0 -and $rows.Count -eq 0) { $r.Note = 'the rows in the search page could not be read' }
+                    else { $r.Answered = $true; $r.Postings = [math]::Max($n, $rows.Count); $r.Titles = @($rows | ForEach-Object { $_.Title }) }
+                }
+                if ($r.Answered -and $r.Postings -gt $r.Titles.Count) { $r.Note = "titles from the first $($r.Titles.Count) only" }
+            }
             default { $r.Note = "not probed: run Invoke-JobSweep.ps1 -Source $($Src.Provider) -DryRun with the entry added" }
         }
     }
@@ -852,7 +890,9 @@ if ($cfg.Count -eq 0 -or $ver.Count -eq 0) { throw "Could not read the defaults 
 $pieces += $ver[0].Extent.Text
 $pieces += $cfg[0].Extent.Text
 $pieces += @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                             $n.Name -in @('Merge-JobSweepProfile', 'Test-TitleMatch') }, $true) | ForEach-Object { $_.Extent.Text })
+                             $n.Name -in @('Merge-JobSweepProfile', 'Test-TitleMatch', 'Get-JsonValue', 'Convert-HtmlToText',
+                                          'New-TaleoSearch', 'Get-TaleoField', 'Get-TaleoName', 'ConvertFrom-TaleoHistory',
+                                          'ConvertFrom-TaleoRow', 'ConvertFrom-TaleoList', 'ConvertTo-TaleoPlace', 'ConvertTo-TaleoDate') }, $true) | ForEach-Object { $_.Extent.Text })
 . ([scriptblock]::Create($pieces -join "`n`n"))
 $script:ScoutAgent = "JobSweep/$JobSweepVersion source scout (+https://github.com/riffmillar-itadmin/jobsweep)"
 $script:ScoutThrottleMs = [Math]::Max(0, $ThrottleMs)
