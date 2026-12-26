@@ -491,7 +491,7 @@ Write-Host "`n-- PAY RANGE: salary scale still works, hourly bands now do too (a
 # Salary scale -- the behaviour that already worked and must not regress.
 Check 'annual with en dash'   (Get-PayRange ('Salary range is $78,000 ' + [char]0x2013 + ' $180,000 per year')) ('$78,000 ' + [char]0x2013 + ' $180,000 per year')
 Check 'monthly band'          (Get-PayRange 'Salary range of $8,960-$12,120 per month (dependent upon experience)') '$8,960-$12,120'
-Check 'annual hyphen'         (Get-PayRange 'Base is $73,000-$81,580 and BCG says') '$73,000-$81,580'
+Check 'annual hyphen'         (Get-PayRange 'Base is $71,500-$83,200 and the recruiter says') '$71,500-$83,200'
 Check 'trailing comma gone'   (Get-PayRange 'Salary range is $78,000 to $180,000, with a midpoint') '$78,000 to $180,000'
 # Hourly bands under $100 -- every one of these returned EMPTY before today.
 Check 'hourly no dollar 2nd'  (Get-PayRange 'The rate is $60-70/hr for this engagement') '$60-70/hr'
@@ -521,6 +521,21 @@ Check 'sign-on bonus not pay' (Get-PayRange 'Potentially up to $5,000 sign on bo
 Check 'revenue not pay'       (Get-PayRange 'the platform processes over 110M transactions and $40B annually.') ''
 Check 'placeholder band'      (Get-PayRange '<span>$1</span><span class="divider">&mdash;</span><span>$2 USD</span>') ''
 Check 'open-ended figure'     (Get-PayRange 'The range for this position is from $120,000+ with offers contingent') ''
+# 1.22.1: three wordings a live sweep left blank, for any provider.
+Check 'between, yearly'       (Get-PayRange 'Expected base pay rates for the role will be between $72,000 and $138,000 per year at the commencement of employment. However') '$72,000 - $138,000 per year'
+Check 'between, no unit'      (Get-PayRange 'Your salary will be between $92,000 and $118,500, plus a bonus') '$92,000 - $118,500'
+Check 'between, k figures'    (Get-PayRange 'compensation is between $90k and $120k') '$90k - $120k'
+Check 'between, hourly'       (Get-PayRange 'The hourly rate is between $31.10 and $44.60 per hour') '$31.10 - $44.60 per hour'
+Check 'USD after, no dollar'  (Get-PayRange 'The target salary range for this position is 98,000 - 121,000 USD. The salary offered') '$98,000 - $121,000'
+Check 'USD before, no dollar' (Get-PayRange 'Annual salary: USD 98,000 to 121,000 per year') '$98,000 - $121,000 per year'
+Check 'between, floor applies' ((Test-PayFloor (Get-PayRange 'base pay is between $50,000 and $60,000 per year') -Floor 80000) -like 'pay tops out at about $60,000*') $true
+Check 'pay scale, cents only' (Get-PayRange 'The pay scale is $38.40 - $55.90 USD. However') '$38.40 - $55.90'
+Check 'pay range, longer label' (Get-PayRange 'Pay Range for in-state applicants is $28.15 - $40.25') '$28.15 - $40.25'
+Check 'budget between not pay' (Get-PayRange 'Manage budgets between $100,000 and $500,000 per year.') ''
+Check 'pay in another sentence' (Get-PayRange 'We offer great pay. Projects run between $100,000 and $500,000.') ''
+Check 'other currency not pay' (Get-PayRange 'The salary range for this position is 98,000 - 121,000 CAD.') ''
+Check 'plain numbers not pay' (Get-PayRange 'Our pay team supports 10,000 - 12,000 employees') ''
+Check 'copay between not pay' (Get-PayRange 'Your pay plan has copays between $5 and $10') ''
 Check 'copay still not pay'   (Get-PayRange 'Pay Range: a $5.00 to $10.00 copay applies') ''
 
 Write-Host "`n-- DAYFORCE: search postings and detail pay (added 2026-11-03) --"
@@ -1816,7 +1831,7 @@ Check 'JV place: remote with a country' (ConvertTo-JobvitePlace 'Remote<span>,</
 Check 'JV place: remote alone'         (ConvertTo-JobvitePlace 'Remote') 'Remote'
 
 Check 'JV pay: yearly'                 (ConvertTo-JobvitePay '88000' '104000' 'Annually' 'USD') '$88,000 - $104,000'
-Check 'JV pay: hourly rate marked Annually' (ConvertTo-JobvitePay '24.08' '36.12' 'Annually' 'USD') '$24.08 - $36.12 per hour'
+Check 'JV pay: hourly rate marked Annually' (ConvertTo-JobvitePay '23.15' '34.65' 'Annually' 'USD') '$23.15 - $34.65 per hour'
 Check 'JV pay: hourly'                 (ConvertTo-JobvitePay '30' '41.5' 'Hourly' '') '$30.00 - $41.50 per hour'
 Check 'JV pay: blank fields'           (ConvertTo-JobvitePay '' '' '' '') ''
 
@@ -1913,7 +1928,7 @@ $sfPage = @'
  </span></p></span></div>
 <div class="joblayouttoken"><span class="joblayouttoken-label">Remote and Hybrid Work: </span> <span data-careersite-propertyid="customfield2">Hybrid (WM Based)
 </span></div>
-<div class="joblayouttoken"><span itemprop="description" data-careersite-propertyid="description"><span class="jobdescription"><p>Run <span>Intune</span> &amp; Entra ID.</p><p>Pay range: $94,300.00 - $156,900.00</p></span></span></div>
+<div class="joblayouttoken"><span itemprop="description" data-careersite-propertyid="description"><span class="jobdescription"><p>Run <span>Intune</span> &amp; Entra ID.</p><p>Pay range: $91,700.00 - $148,300.00</p></span></span></div>
 <div class="applylink pull-right"><a>Apply now</a></div></div><div id="footer">Footer text</div>
 '@
 $sfMap = '<urlset><url><loc>https://jobs.energy.example.com/job/Harborview-Systems-Administrator-WM-00001/1400000101/</loc></url>' +
@@ -1922,7 +1937,7 @@ $sfMap = '<urlset><url><loc>https://jobs.energy.example.com/job/Harborview-Syste
     '<url><loc>https://elsewhere.example.com/job/Other/1400000110/</loc></url></urlset>'
 $sfItem = { param($id, $title, $loc, $text, $path = '/job/Harborview-x') "<item><title>$title ($loc)</title><description><![CDATA[$text]]></description><link>https://jobs.energy.example.com$path/$id/</link><g:id>$id</g:id><g:location>$loc</g:location></item>" }
 $sfFeed = '<?xml version="1.0"?><rss version="2.0"><channel><title>Jobs</title>' +
-    (& $sfItem '1400000101' 'Systems Administrator' 'Harborview, WM, US, 00001' '&lt;p&gt;Run Intune &amp;amp; Entra ID.&lt;/p&gt;&lt;p&gt;Pay range: $94,300.00 - $156,900.00&lt;/p&gt;') +
+    (& $sfItem '1400000101' 'Systems Administrator' 'Harborview, WM, US, 00001' '&lt;p&gt;Run Intune &amp;amp; Entra ID.&lt;/p&gt;&lt;p&gt;Pay range: $91,700.00 - $148,300.00&lt;/p&gt;') +
     (& $sfItem '1400000101' 'Systems Administrator' 'Harborview, WM, US, 00001' 'again') +
     (& $sfItem '1400000104' 'Network &amp; Telecom Engineer (Nights)' 'Brookfield, WM, US' 'Uses the &lt;link&gt; tag.' '/ExampleGas/job/Brookfield-R&amp;D') +
     ((& $sfItem '1400000110' 'Other' 'Harborview, WM, US' 'x') -replace 'jobs\.energy', 'elsewhere') + '</channel></rss>'
@@ -1952,7 +1967,7 @@ Check 'SF list: empty page'            ((ConvertFrom-SuccessFactorsList '').Jobs
 $sp = ConvertFrom-SuccessFactorsPage $sfPage
 Check 'SF page: title and date'        ('{0}|{1}' -f $sp.Title, $sp.Posted) 'Systems Administrator|2026-12-03'
 Check 'SF page: every place, hybrid is not remote' $sp.Location 'Harborview, WM | Brookfield, WM'
-Check 'SF page: text past inner spans, no footer' ($sp.Content -like 'Run Intune & Entra ID.*156,900.00' -and $sp.Content -notlike '*Apply now*') $true
+Check 'SF page: text past inner spans, no footer' ($sp.Content -like 'Run Intune & Entra ID.*148,300.00' -and $sp.Content -notlike '*Apply now*') $true
 Check 'SF page: remote field in front' (ConvertFrom-SuccessFactorsPage ($sfPage -replace 'Hybrid \(WM Based\)', 'Remote')).Location 'Remote | Harborview, WM | Brookfield, WM'
 Check 'SF page: place from microdata'  (ConvertFrom-SuccessFactorsPage ($sfPage -replace 'class="jobGeoLocation"', 'class="x"')).Location 'Brookfield, WM'
 Check 'SF page: no text is null'       ($null -eq (ConvertFrom-SuccessFactorsPage '<span itemprop="title">A</span>')) $true
@@ -1961,7 +1976,7 @@ Check 'SF sitemap: postings on the site, once each' ((Get-SuccessFactorsSitemapP
 $ff = @(ConvertFrom-SuccessFactorsFeed $sfFeed 'https://jobs.energy.example.com')
 Check 'SF feed: postings on the site, once each, place off the title' (($ff | ForEach-Object Title) -join ', ') 'Systems Administrator, Network & Telecom Engineer (Nights)'
 Check 'SF feed: place and id'          ('{0}|{1}' -f $ff[0].Location, $ff[0].Id) 'Harborview, WM|1400000101'
-Check 'SF feed: text unescaped twice'  ($ff[0].Content -like 'Run Intune & Entra ID.*156,900.00' -and $ff[0].Content -notlike '*<*') $true
+Check 'SF feed: text unescaped twice'  ($ff[0].Content -like 'Run Intune & Entra ID.*148,300.00' -and $ff[0].Content -notlike '*<*') $true
 Check 'SF feed: brand path, decoded'   $ff[1].Path '/ExampleGas/job/Brookfield-R&D/1400000104/'
 Check 'SF feed: address-only sitemap is not a feed' (@(ConvertFrom-SuccessFactorsFeed $sfMap 'https://jobs.energy.example.com').Count) 0
 
@@ -2003,7 +2018,7 @@ Check 'SF: unread date left blank'     $sf[2].Posted ''
 Check 'SF: counts match, no warning'   (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
 Add-SuccessFactorsDetail $sf[0]
 Check 'SF detail: places replace the count' $sf[0].Location 'Harborview, WM | Brookfield, WM'
-Check 'SF detail: pay from the text'   $sf[0].Pay '$94,300.00 - $156,900.00'
+Check 'SF detail: pay from the text'   $sf[0].Pay '$91,700.00 - $148,300.00'
 Add-SuccessFactorsDetail $sf[1]
 Check 'SF detail: failure is a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN]*detail fetch failed for Example Energy / Network*' }).Count) 1
 Check 'SF detail: failure keeps row'   $sf[1].Location 'Brookfield, WM'
@@ -2024,7 +2039,7 @@ $script:sfMode = 'tiles'; $script:testLog = @(); $script:sfCalls = @()
 $sfT = @(Get-SuccessFactorsJobs $sfSrc)
 Check 'SF feed: read when the search page has no rows, two requests' ('{0}|{1}' -f $sfT.Count, $script:sfCalls.Count) '2|2'
 Check 'SF feed: another layout is not a warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
-Check 'SF feed: link and pay'          ('{0} {1}' -f $sfT[0].Url, $sfT[0].Pay) 'https://jobs.energy.example.com/job/Harborview-x/1400000101/ $94,300.00 - $156,900.00'
+Check 'SF feed: link and pay'          ('{0} {1}' -f $sfT[0].Url, $sfT[0].Pay) 'https://jobs.energy.example.com/job/Harborview-x/1400000101/ $91,700.00 - $148,300.00'
 Add-SuccessFactorsDetail $sfT[0]
 Check 'SF feed: page adds the date and other places' ('{0}|{1}' -f $sfT[0].Posted, $sfT[0].Location) '2026-12-03|Harborview, WM | Brookfield, WM'
 Add-SuccessFactorsDetail $sfT[1]
@@ -2053,7 +2068,7 @@ $orList2 = & $orReply @((& $orRow '9355' 'Systems &amp; Network Administrator' '
 $orDetail = [pscustomobject]@{ items = @([pscustomobject]@{ Id = '9355'; WorkplaceTypeCode = $null; StudyLevel = "Bachelor's Degree or equivalent"
     ExternalDescriptionStr = '<p>Run <b>Intune</b> &amp; Entra ID.</p>'; ExternalResponsibilitiesStr = ''; ExternalQualificationsStr = 'Five years.'
     CorporateDescriptionStr = '<div>About us: a $1,000,000 - $2,000,000 grant.</div>'; InternalQualificationsStr = 'Staff only.'; ShortDescriptionStr = 'Short.'
-    requisitionFlexFields = @([pscustomobject]@{ Prompt = 'Pay Range'; Value = '$51.77 - $66.21 per hour' }, [pscustomobject]@{ Prompt = 'Remote or Onsite'; Value = 'Onsite' }, [pscustomobject]@{ Prompt = 'Union Status'; Value = $null }) }) }
+    requisitionFlexFields = @([pscustomobject]@{ Prompt = 'Pay Range'; Value = '$49.30 - $63.85 per hour' }, [pscustomobject]@{ Prompt = 'Remote or Onsite'; Value = 'Onsite' }, [pscustomobject]@{ Prompt = 'Union Status'; Value = $null }) }) }
 
 $ob = Get-OracleSite @{ BaseUrl = ' https://ABCD.fa.us2.oraclecloud.com:443/hcmUI/CandidateExperience/en/sites/CX_1/job/9355/?keyword=x ' }
 Check 'Oracle address cut after the name' ('{0}|{1}|{2}' -f $ob.Page, $ob.Host, $ob.Name) 'https://abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1|abcd.fa.us2.oraclecloud.com|CX_1'
@@ -2078,7 +2093,7 @@ Check 'Oracle list: none open'         (ConvertFrom-OracleList ([pscustomobject]
 $od = ConvertFrom-OracleDetail $orDetail
 Check 'Oracle detail: own fields, then text' ($od.Content -like "Pay Range: *`nRemote or Onsite: Onsite`nEducation: Bachelor's*`nRun Intune & Entra ID.*Five years.*About us*") $true
 Check 'Oracle detail: staff-only and short text left out' ($od.Content -notlike '*Staff only*' -and $od.Content -notlike '*Short.*') $true
-Check 'Oracle detail: pay from the pay field' $od.Pay '$51.77 - $66.21 per hour'
+Check 'Oracle detail: pay from the pay field' $od.Pay '$49.30 - $63.85 per hour'
 Check 'Oracle detail: onsite is not remote' $od.Remote $false
 $orDetail.items[0].requisitionFlexFields[1].Value = 'Remote'
 Check 'Oracle detail: remote from the own field' (ConvertFrom-OracleDetail $orDetail).Remote $true
@@ -2134,7 +2149,7 @@ Check 'Oracle: applied list matches the id column' (Test-AppliedPosting $or[0] (
 Check 'Oracle: posted date'            $or[0].Posted '2026-12-23'
 Check 'Oracle: a few unserved postings are not a warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
 Add-OracleDetail $or[0]
-Check 'Oracle detail: pay, degree and remote filled' ('{0}|{1}|{2}' -f $or[0].Pay, $or[0].Degree, $or[0].Location) '$51.77 - $66.21 per hour|equivalency|Remote | Harborview, WM | Brookfield, WM'
+Check 'Oracle detail: pay, degree and remote filled' ('{0}|{1}|{2}' -f $or[0].Pay, $or[0].Degree, $or[0].Location) '$49.30 - $63.85 per hour|equivalency|Remote | Harborview, WM | Brookfield, WM'
 Add-OracleDetail $or[2]
 Check 'Oracle detail: failure is a warning, row kept' ('{0}|{1}' -f @($script:testLog | Where-Object { $_ -like '[[]WARN]*detail fetch failed for Example Hospital / Clerk*' }).Count, $or[2].Location) '1|United States'
 $script:orMode = 'gap'; $script:testLog = @()
@@ -2164,7 +2179,7 @@ $efPage1 = & $efReply @((& $efRow 481000000001 'Systems &amp; Network Administra
 $efPage2 = & $efReply @((& $efRow 481000000002 'Endpoint Engineer' 'x' 'onsite'), (& $efRow 481000000003 'Clerk' 'United States' 'onsite')) 5
 $efV2 = [pscustomobject]@{ domain = 'coffee.example.com'; count = 1; positions = @([pscustomobject]@{ id = 46000001; name = 'Network Engineer'; location = 'Harborview, WM, USA Office (HARBORVIEW)'
     locations = @('Harborview, WM, USA Office (HARBORVIEW)', 'Home - United States National (HOMEUSN)'); t_update = 1798267050; t_create = 1798088400; work_location_option = 'onsite' }) }
-$efTwin = '{"data": {"jobDescription": "<p>Run <b>Intune</b>. Not a field: \"efcustomTextPayRange\": x</p>", "efcustomTextPayRange": ["20.25 to 22.99 USD"], "efcustomTextPayRateCanada": null, "efcustomTextPayrateCanada": ["CAD"], "efcustomIntDate": [1805860800], "efcustomTextWorkSite": ["Onsite"]}}'
+$efTwin = '{"data": {"jobDescription": "<p>Run <b>Intune</b>. Not a field: \"efcustomTextPayRange\": x</p>", "efcustomTextPayRange": ["19.75 to 23.40 USD"], "efcustomTextPayRateCanada": null, "efcustomTextPayrateCanada": ["CAD"], "efcustomIntDate": [1805860800], "efcustomTextWorkSite": ["Onsite"]}}'
 
 Check 'Eightfold address: page cut off' (Get-EightfoldSite @{ BaseUrl = ' https://ExampleCoffee.eightfold.ai/careers?domain=x ' }) 'https://examplecoffee.eightfold.ai'
 $efBad = foreach ($x in 'http://examplecoffee.eightfold.ai', 'https://examplecoffee', 'examplecoffee.eightfold.ai', '') { try { $null = Get-EightfoldSite @{ BaseUrl = $x }; 'accepted' } catch { 'refused' } }
@@ -2192,12 +2207,12 @@ Check 'Eightfold list: none open'      (ConvertFrom-EightfoldList (& $efReply @(
 $twinRefused = try { $null = $efTwin | ConvertFrom-Json; 'read' } catch { 'refused' }
 Check 'Eightfold twin fields: refused as sent' $twinRefused 'refused'
 $ed = ConvertFrom-EightfoldDetail (Repair-EightfoldJson $efTwin | ConvertFrom-Json)
-Check 'Eightfold detail: own fields, then text' ($ed.Content -like "Pay Range: 20.25 to 22.99 USD`n*CAD`nWork Site: Onsite`nRun Intune*Not a field: *efcustomTextPayRange*") $true
-Check 'Eightfold detail: pay written the usual way' $ed.Pay '$20.25 - $22.99 per hour'
+Check 'Eightfold detail: own fields, then text' ($ed.Content -like "Pay Range: 19.75 to 23.40 USD`n*CAD`nWork Site: Onsite`nRun Intune*Not a field: *efcustomTextPayRange*") $true
+Check 'Eightfold detail: pay written the usual way' $ed.Pay '$19.75 - $23.40 per hour'
 Check 'Eightfold detail: yearly pay'   (ConvertFrom-EightfoldDetail ([pscustomobject]@{ job_description = 'x'; efcustomTextPayRange = @('90,000 - 120,000 USD') })).Pay '$90,000 - $120,000'
 $efPay = { param($field, $value) (ConvertFrom-EightfoldDetail ([pscustomobject]@{ job_description = 'x'; $field = @($value) })).Pay }
-Check 'Eightfold detail: pay with no currency' ('{0}|{1}' -f (& $efPay 'efcustomTextPayRangenonretail' '97,100-161,800'), (& $efPay 'efcustomTextPayRange' '20.25 - 22.99')) '$97,100 - $161,800|$20.25 - $22.99 per hour'
-Check 'Eightfold detail: a grade or Canadian pay is not pay' ('{0}|{1}' -f (& $efPay 'efcustomTextPayGrade' '5-7'), (& $efPay 'efcustomTextPayRangeCanada' '97,100-161,800')) '|'
+Check 'Eightfold detail: pay with no currency' ('{0}|{1}' -f (& $efPay 'efcustomTextPayRangeoffice' '91,500-148,200'), (& $efPay 'efcustomTextPayRange' '19.75 - 23.40')) '$91,500 - $148,200|$19.75 - $23.40 per hour'
+Check 'Eightfold detail: a grade or Canadian pay is not pay' ('{0}|{1}' -f (& $efPay 'efcustomTextPayGrade' '5-7'), (& $efPay 'efcustomTextPayRangeCanada' '91,500-148,200')) '|'
 Check 'Eightfold detail: remote from the own field' ('{0}|{1}' -f $ed.Remote, (ConvertFrom-EightfoldDetail ([pscustomobject]@{ job_description = 'x'; efcustomTextRemote = @('Remote') })).Remote) 'False|True'
 Check 'Eightfold detail: no text is null' ($null -eq (ConvertFrom-EightfoldDetail ([pscustomobject]@{ data = [pscustomobject]@{ name = 'x' } }))) $true
 $plainJson = '{"efcustomA": "1", "b": 2}'
@@ -2244,7 +2259,7 @@ Check 'Eightfold: link on the site'    $ef[0].Url 'https://examplecoffee.eightfo
 Check 'Eightfold: no warnings'         (& $efWarn '') 0
 Check 'Eightfold: applied list matches the id column' (Test-AppliedPosting $ef[0] (Read-AppliedList 'Eightfold|coffee.example.com/481000000001')) $true
 Add-EightfoldDetail $ef[0]
-Check 'Eightfold detail: pay and text filled' ('{0}|{1}' -f $ef[0].Pay, ($ef[0].Content -like '*Run Intune*')) '$20.25 - $22.99 per hour|True'
+Check 'Eightfold detail: pay and text filled' ('{0}|{1}' -f $ef[0].Pay, ($ef[0].Content -like '*Run Intune*')) '$19.75 - $23.40 per hour|True'
 Add-EightfoldDetail $ef[2]
 Check 'Eightfold detail: failure is a warning, row kept' ('{0}|{1}' -f (& $efWarn 'detail fetch failed for Example Coffee / Clerk'), $ef[2].Location) '1|United States'
 $script:efMode = 'v2'; $script:testLog = @(); $script:efCalls = @()
