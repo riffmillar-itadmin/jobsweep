@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1013 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1069 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -209,7 +209,7 @@ one.
 ## Supported providers
 
 Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP (WorkforceNow and MyJobs), Dayforce, Rippling,
-Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
+Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
 tenant or board ID for each.
 
 ## Finding new sources
@@ -240,7 +240,8 @@ A SmartRecruiters board or posting URL gives `Board='<name>'`, case kept: the
 name is in the path (`careers.smartrecruiters.com/<Board>` or
 `jobs.smartrecruiters.com/<Board>/<id>-<title>`) and is often not the company
 name. An Ashby board or posting URL (`jobs.ashbyhq.com/<Board>/<id>`) gives
-`Board='<name>'` too, and the scout checks that the board answers.
+`Board='<name>'` too, and the scout checks that the board answers. So does a
+Jobvite URL (`jobs.jobvite.com/<Board>/jobs` or `/<Board>/job/<id>`).
 The older Dayforce form, `usNN.dayforcehcm.com/CandidatePortal/<lang>/<namespace>`,
 is read as the same board on `jobs.dayforcehcm.com`.
 
@@ -363,7 +364,7 @@ summary still prints.
 
 ```text
 ########################################################################
-##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 1736  Fail 0  Skip 0
+##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2138  Fail 0  Skip 0
 ########################################################################
 Target:  .\Invoke-JobSweep.ps1
 Run:     2026-11-19 09:15
@@ -371,11 +372,11 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1013    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1013    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1069    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1069    0       0 PASS
 
 ########################################################################
-##  RESULT: PASS  (Pass 1736  Fail 0  Skip 0)
+##  RESULT: PASS  (Pass 2138  Fail 0  Skip 0)
 ########################################################################
 ```
 
@@ -414,6 +415,23 @@ decide what ships.
 
 ## Changelog
 
+- **1.19.0** (2026-12-25): a Jobvite provider.
+  - Jobvite boards (`jobs.jobvite.com/<Board>`) are read from the board's public
+    search pages, following its Next link, and the postings read are checked
+    against the count the board states.
+  - Each survivor's own page gives the date, every place, the pay fields and the
+    full text. "Hybrid Remote" is not treated as remote.
+  - Pay entered as an hourly rate but marked "Annually" is read as hourly.
+  - If the search page fails, the board's jobs page is read instead, with a
+    warning that it may leave postings out; if a posting's data block is missing,
+    its text comes from the page itself.
+  - `Find-JobSweepSources.ps1` reads Jobvite board and posting URLs and probes
+    the board; the careers-page finder now reports Jobvite as supported.
+  - Example profile documents the `Board` key.
+  - The sample test summary above shows the right total.
+  - The pay floor and travel limit checks in the regression suite no longer fail
+    when the profile under test sets `PayFloor` or `TravelMax`.
+  - 56 new regression cases (1069).
 - **1.18.0** (2026-12-15): pay floor and travel limit.
   - New local-profile keys `PayFloor` (yearly) and `TravelMax` (percent). A
     posting whose stated pay tops out below the floor, or that states more

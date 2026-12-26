@@ -36,8 +36,8 @@
 
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
-    UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters or
-    Ashby. Omit for all.
+    UltiPro, Dayforce, Rippling, Paylocity, ApplicantPro, SmartRecruiters,
+    Ashby or Jobvite. Omit for all.
 
 .PARAMETER DryRun
     Fetch, screen and report, but do NOT update the seen-state file. Safe to re-run.
@@ -233,6 +233,9 @@
     whose stated pay tops out below PayFloor (yearly; hourly at 2,080 hours), or
     that states more travel than TravelMax percent, is screened out. Both are off
     until set, and a posting that states neither is kept.
+    1.19.0 (2026-12-25): Jobvite provider (jobs.jobvite.com/<Board>), read from the
+    board's search pages, with date, places, pay and text from each survivor's own
+    page; the scout and finder recognise Jobvite URLs.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -243,7 +246,7 @@ param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
     # profile, else the folder this script lives in.
     [string] $OutputRoot,
-    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby')]
+    [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite')]
     [string] $Source,
     [switch] $DryRun,
     [switch] $SkipDetail,
@@ -265,7 +268,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.18.0'
+$JobSweepVersion = '1.19.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -3417,6 +3420,212 @@ function Add-SmartRecruitersDetail {
     Start-Sleep -Milliseconds $script:Throttle
 }
 
+# ---- Jobvite ----------------------------------------------------------------
+# jobs.jobvite.com/<Board>, added 1.19.0. The host serves no robots.txt rules, and
+# it builds its pages on the server. /<Board>/jobs shows each category's first few
+# postings only, so the reader uses /<Board>/search, which lists every posting 50
+# to a page with the count ("1-50 of 76") and a Next link. A row gives the title
+# and place. Each survivor's own page has a schema.org JobPosting block with the
+# date, every place, the pay fields and the full text.
+#
+# Employers style the board themselves: some lay the rows out as a table and some
+# as blocks, so the reader goes by the jv-job-list-* class names both share.
+#
+# Failover: when the search page does not answer or lists nothing, the reader
+# takes what /<Board>/jobs shows and warns that the list may be short.
+
+function Get-JobviteBoard {
+    <# The board name from a source, as given. Throws on anything that is not a
+       plain name, so a bad entry fails loudly. #>
+    param($Src)
+    $b = ''
+    if ($Src.ContainsKey('Board') -and $Src.Board) { $b = ([string]$Src.Board).Trim() }
+    if ($b -notmatch '^[A-Za-z0-9_-]{2,80}$') { throw "Jobvite Board '$b' is not a board name (letters, digits, - and _)" }
+    return $b
+}
+
+function ConvertTo-JobvitePlace {
+    <# The text of a row's location cell as a Location. "Remote, United States"
+       gives "Remote | United States" and "Remote, 4 Locations" gives
+       "Remote | 4 Locations"; the posting's page names the places. "Hybrid
+       Remote" is dropped, since a hybrid posting is tied to its place. A site
+       name after the dash is dropped too. Pure. #>
+    param([string]$Html)
+    $t = ((Convert-HtmlToText $Html) -replace '\s+', ' ').Trim()
+    $t = ($t -replace '\s*\u2014.*$', '').Trim(' ', ',')
+    $remote = $false
+    if ($t -match '^(?i)hybrid(\s+remote)?\b[\s,]*(.*)$') { $t = $Matches[2] }
+    elseif ($t -match '^(?i)remote\b[\s,]*(.*)$') { $remote = $true; $t = $Matches[1] }
+    $t = ($t -replace '\s+,', ',').Trim(' ', ',')
+    # A site name can follow the count ("2 Locations Operations Center"); the
+    # location screen knows only the bare count as a multi-place posting.
+    if ($t -match '^(?i)(\d+ Locations?)\b') { $t = $Matches[1] }
+    if ($remote) { return ((@('Remote', $t) | Where-Object { $_ }) -join ' | ') }
+    return $t
+}
+
+function ConvertFrom-JobviteList {
+    <# A search or jobs page reduced to @{ Jobs; Total; Next }: Jobs is
+       @{ Id; Title; Location } once per posting id, Total is the count the page
+       states (0 when it states none) and Next is the path of the next page ('' on
+       the last). Ids are case-sensitive. Only links to this board count. Pure. #>
+    param([string]$Html, [string]$Board)
+    $Html = [string]$Html
+    $b = [regex]::Escape($Board)
+    $jobs = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $rowRx = '(?is)class="[^"]*\bjv-job-list-name\b[^"]*"[^>]*>\s*<a\b[^>]*\bhref="[^"]*/' + $b + '/job/(\w+)[^"]*"[^>]*>(.*?)</a>' +
+             '(?:\s|</?(?:td|div|span)>)*(?:<(?:td|div|span)\b[^>]*class="[^"]*\bjv-job-list-location\b[^"]*"[^>]*>((?:[^<]|<(?!/?(?:div|td|tr)\b)[^>]*>|<div\b[^>]*>[^<]*</div>)*))?'
+    foreach ($m in [regex]::Matches($Html, $rowRx)) {
+        $title = Convert-HtmlToText $m.Groups[2].Value
+        if ([string]::IsNullOrWhiteSpace($title) -or -not $seen.Add($m.Groups[1].Value)) { continue }
+        $jobs.Add(@{ Id = $m.Groups[1].Value; Title = $title; Location = (ConvertTo-JobvitePlace $m.Groups[3].Value) })
+    }
+    $total = 0
+    $c = [regex]::Match($Html, '(?is)class="[^"]*\bjv-pagination-text\b[^"]*"[^>]*>\s*[\d,]+\s*-\s*[\d,]+\s+of\s+([\d,]+)')
+    if ($c.Success) { $total = [int]($c.Groups[1].Value -replace ',', '') }
+    $next = ''
+    foreach ($a in [regex]::Matches($Html, '(?is)<a\b[^>]*>')) {
+        if ($a.Value -notmatch '\bjv-pagination-next\b' -or $a.Value -notmatch '(?i)\bhref="([^"]+)"') { continue }
+        $h = [Net.WebUtility]::HtmlDecode($Matches[1])
+        if ($h -match "^(?i)/$b/search/?\?") { $next = $h }
+    }
+    return @{ Jobs = @($jobs); Total = $total; Next = $next }
+}
+
+function ConvertTo-JobvitePay {
+    <# A pay range from the posting's baseSalary, or '' when the fields are blank.
+       Some employers enter an hourly rate and leave the unit at "Annually"
+       ("24.08 - 36.12 Annually"), so a yearly top under 300 is read as hourly. Pure. #>
+    param($Min, $Max, [string]$Unit, [string]$Currency)
+    $top = 0.0
+    $t = if ([string]$Max) { [string]$Max } else { [string]$Min }
+    if (-not [double]::TryParse($t, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$top)) { return '' }
+    if ($Unit -match '(?i)year|annual' -and $top -lt 300) { $Unit = 'HOUR' }
+    if (-not $Currency) { $Currency = 'USD' }
+    return (ConvertTo-ApplicantProPay $Min $Max $Unit $Currency)
+}
+
+function ConvertFrom-JobvitePage {
+    <# A posting page reduced to @{ Title; Content; Location; Posted; Pay } from
+       its JobPosting block. When the block is missing or does not parse, the
+       title, text and place come from the page's own markup, which has no date.
+       $null when neither is there. Location is each place as "City, State",
+       joined with " | ", with Remote in front for a remote posting; the page line
+       that says "Hybrid Remote" outranks the block's telecommute flag. Pure. #>
+    param([string]$Html)
+    $Html = [string]$Html
+    $meta = ''
+    $mm = [regex]::Match($Html, '(?is)<p\b[^>]*class="[^"]*\bjv-job-detail-meta\b[^"]*"[^>]*>(.*?)</p>')
+    if ($mm.Success) { $meta = ((Convert-HtmlToText $mm.Groups[1].Value) -replace '\s+', ' ').Trim() }
+    $hybrid = $meta -match '(?i)\bhybrid\b'
+    foreach ($m in [regex]::Matches($Html, '(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>')) {
+        $j = $null
+        try { $j = $m.Groups[1].Value | ConvertFrom-Json }
+        catch { Write-Verbose "Jobvite: an ld+json block did not parse: $($_.Exception.Message)"; continue }
+        foreach ($o in @($j)) {
+            if ([string](Get-JsonValue $o '@type') -ne 'JobPosting') { continue }
+            $locs = @()
+            foreach ($pl in @(Get-JsonValue $o 'jobLocation')) {
+                $addr = Get-JsonValue $pl 'address'
+                $city = [string](Get-JsonValue $addr 'addressLocality'); $st = [string](Get-JsonValue $addr 'addressRegion')
+                $country = [string](Get-JsonValue $addr 'addressCountry')
+                $w = @($city, $st)
+                if (-not $city -or $country -notmatch '^(?i)(|US|USA|United States( of America)?)$') { $w += $country }
+                $one = (@($w | Where-Object { $_ }) -join ', ')
+                if ($one -and $locs -notcontains $one) { $locs += $one }
+            }
+            if (-not $hybrid -and [string](Get-JsonValue $o 'jobLocationType') -match '(?i)telecommute') { $locs = @('Remote') + $locs }
+            $dp = Get-JsonValue $o 'datePosted'
+            $posted = ''
+            if ($dp -is [datetime]) { $posted = $dp.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+            elseif ([string]$dp -match '^(\d{4}-\d{2}-\d{2})') { $posted = $Matches[1] }
+            $bs = Get-JsonValue $o 'baseSalary'; $v = Get-JsonValue $bs 'value'
+            return @{
+                Title = ([string](Get-JsonValue $o 'title')).Trim()
+                Content = (Convert-HtmlToText ([string](Get-JsonValue $o 'description')))
+                Location = ($locs -join ' | '); Posted = $posted
+                Pay = (ConvertTo-JobvitePay (Get-JsonValue $v 'minValue') (Get-JsonValue $v 'maxValue') ([string](Get-JsonValue $v 'unitText')) ([string](Get-JsonValue $bs 'currency')))
+            }
+        }
+    }
+    $t = [regex]::Match($Html, '(?is)<h2\b[^>]*class="[^"]*\bjv-header\b[^"]*"[^>]*>(.*?)</h2>')
+    $d = [regex]::Match($Html, '(?is)<div\b[^>]*class="[^"]*\bjv-job-detail-description\b[^"]*"[^>]*>(.*?)(?:<div\b[^>]*class="[^"]*\bjv-job-detail-bottom-actions\b|<footer\b|</body>|$)')
+    if (-not $t.Success -or -not $d.Success) { return $null }
+    # Place unknown here: the line mixes the category in with the places.
+    $loc = if (-not $hybrid -and $meta -match '(?i)\bremote\b') { 'Remote' } else { '' }
+    return @{ Title = (Convert-HtmlToText $t.Groups[1].Value); Content = (Convert-HtmlToText $d.Groups[1].Value); Location = $loc; Posted = ''; Pay = '' }
+}
+
+function Get-JobviteJobs {
+    param($Src)
+    $board = Get-JobviteBoard $Src
+    $base = 'https://jobs.jobvite.com'
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $total = 0; $pages = 0; $empty = $false; $how = 'search pages'
+    try {
+        $path = "/$board/search?p=0"
+        while ($path -and $pages -lt 60) {
+            if ($pages -gt 0) { Start-Sleep -Milliseconds $script:Throttle }
+            $r = ConvertFrom-JobviteList (Invoke-Html "$base$path") $board
+            $pages++
+            if ($r.Total -gt $total) { $total = $r.Total }
+            $gained = 0
+            foreach ($j in $r.Jobs) { if ($seen.Add($j.Id)) { $rows.Add($j); $gained++ } }
+            # A page that adds nothing would only repeat itself.
+            $path = if ($gained -gt 0) { $r.Next } else { '' }
+        }
+        if ($rows.Count -eq 0 -and $total -gt 0) { throw "the search page says $total postings but none could be read" }
+        if ($rows.Count -eq 0) { $empty = $true; throw 'the search page lists no postings' }
+    } catch {
+        $why = $_.Exception.Message
+        if ($rows.Count -eq 0) {
+            $r = ConvertFrom-JobviteList (Invoke-Html "$base/$board/jobs") $board
+            foreach ($j in $r.Jobs) { if ($seen.Add($j.Id)) { $rows.Add($j) } }
+            $how = 'jobs page (failover)'
+            if ($rows.Count -gt 0) { Write-Log "   Jobvite $($Src.Company): search failed ($why); read the jobs page instead, which may leave postings out" 'WARN' }
+            elseif ($empty) { Write-Log "   Jobvite $($Src.Company): the search page and the jobs page list no postings; check the board name if the employer is hiring" 'WARN' }
+            else { throw "search failed ($why) and the jobs page lists no postings" }
+        } else { Write-Log "   Jobvite $($Src.Company): search page $($pages + 1) failed ($why); keeping the $($rows.Count) postings read so far" 'WARN' }
+    }
+    if ($how -eq 'search pages' -and $total -gt $rows.Count) {
+        Write-Log "   Jobvite $($Src.Company): the board says $total postings but $($rows.Count) were read" 'WARN'
+    }
+    $out = @()
+    foreach ($j in $rows) {
+        $url = "$base/$board/job/$($j.Id)"
+        $p = New-Posting -Source 'Jobvite' -Company $Src.Company -Title $j.Title `
+                 -Location $j.Location -Url $url -ReqId $j.Id -Posted '' -Content ''
+        $out += ($p | Add-Member -NotePropertyName DetailPath -NotePropertyValue $url -PassThru)
+    }
+    Write-Log ("   Jobvite {0}: {1} postings -- {2} (board {3})" -f $Src.Company, $out.Count, $how, $board)
+    return $out
+}
+
+function Add-JobviteDetail {
+    <# Text, places, date and pay from the posting's own page. The places replace
+       a list row's "4 Locations", so the location screen runs again after this.
+       The employer's pay fields win over pay found in the text. #>
+    param($Posting)
+    try {
+        $d = ConvertFrom-JobvitePage (Invoke-Html $Posting.DetailPath)
+        if ($null -eq $d) {
+            Write-Log "  detail for $($Posting.Company) / $($Posting.Title) had no posting text in its page" 'WARN'
+        } else {
+            $Posting.Content = $d.Content
+            if ($d.Location -and ($d.Location -ne 'Remote' -or -not $Posting.Location)) { $Posting.Location = $d.Location }
+            if ($d.Posted -and -not $Posting.Posted) { $Posting.Posted = ConvertTo-PostedDate $d.Posted }
+            $Posting.Pay          = if ($d.Pay) { $d.Pay } else { Get-PayRange $d.Content }
+            $Posting.Degree       = Get-DegreeFlag $Posting.Content
+            $Posting.NeedsLicence = [bool](Test-LicenceRequired $Posting.Content)
+        }
+    } catch {
+        Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
+    }
+    Start-Sleep -Milliseconds $script:Throttle
+}
+
 # ============================================================================
 #  MAIN
 # ============================================================================
@@ -3536,6 +3745,7 @@ foreach ($src in $sources) {
             'ApplicantPro' { $got = @(Get-ApplicantProJobs $src) }
             'SmartRecruiters' { $got = @(Get-SmartRecruitersJobs $src) }
             'Ashby'      { $got = @(Get-AshbyJobs      $src) }
+            'Jobvite'    { $got = @(Get-JobviteJobs    $src) }
         }
         Write-Log "   $($got.Count) postings"
         $all += $got
@@ -3597,6 +3807,7 @@ if (-not $SkipDetail) {
                 'Paylocity' { Add-PaylocityDetail $p }
                 'ApplicantPro' { Add-ApplicantProDetail $p }
                 'SmartRecruiters' { Add-SmartRecruitersDetail $p }
+                'Jobvite'   { Add-JobviteDetail   $p }
             }
         }
     }

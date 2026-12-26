@@ -202,6 +202,7 @@ Discovery = @{
 #   ApplicantPro <Tenant>.applicantpro.com/jobs/          -- Tenant is the subdomain
 #   SmartRecruiters careers.smartrecruiters.com/<Board>  -- Board is in the URL, case and all
 #   Ashby       jobs.ashbyhq.com/<Board>                -- Board is in the URL
+#   Jobvite     jobs.jobvite.com/<Board>/jobs           -- Board is in the URL
 #
 # Start with five or six employers you would actually work for, confirm the
 # sweep returns their postings, then grow the list.
@@ -258,6 +259,11 @@ Sources = @(
     # ---- Ashby: api.ashbyhq.com/posting-api/job-board/<Board>?includeCompensation=true
     # Board is the first part of the path on jobs.ashbyhq.com/<Board>/<posting id>.
     @{ Provider='Ashby'; Company='Example Analytics'; Board='exampleanalytics' }
+
+    # ---- Jobvite: the public search pages jobs.jobvite.com/<Board>/search
+    # Board is the first part of the path on jobs.jobvite.com/<Board>/job/<id>. An
+    # employer may also have an internal board (<name>-internal): use the public one.
+    @{ Provider='Jobvite'; Company='Example Law Group'; Board='examplelaw' }
 )
 
 }
