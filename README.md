@@ -434,6 +434,10 @@ decide what ships.
 
 ## Changelog
 
+- **1.24.1** (2026-12-27): pay with "USD" after the figure is found.
+  - "$71,500 USD to $93,500 USD" was reported as blank, so the pay floor didn't apply to
+    those postings.
+  - 5 new regression cases (1452).
 - **1.24.0** (2026-12-27): a second way to read Greenhouse, Lever and Ashby.
   - When one of these job lists stops answering, the employer's public job page is read
     instead, and the log says so with a warning. Those employers used to be skipped for

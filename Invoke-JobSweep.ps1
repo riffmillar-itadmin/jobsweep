@@ -276,6 +276,8 @@
     one, the remote setting, the employer's pay range, and the closing text.
     1.24.0 (2026-12-27): when a Greenhouse, Lever or Ashby job list stops answering, the
     employer's public job page is read instead and a warning says so.
+    1.24.1 (2026-12-27): pay with USD after the first figure ("$71,500 USD to $93,500 USD")
+    is found.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -308,7 +310,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.24.0'
+$JobSweepVersion = '1.24.1'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1070,15 +1072,16 @@ function Get-PayRange {
 
     $Text = [System.Net.WebUtility]::HtmlDecode(($Text -replace '<[^>]+>', ' ')) -replace '\u00a0', ' '
     # iCIMS writes the currency before each figure: "USD $18.00 - USD $21.00 /Hr."
-    $dash = '\s*(-|\u2013|\u2014|to)\s*(USD\s*)?'
+    # Others write it after: "$71,500.00 USD to $93,500.00 USD" (1.24.1).
+    $dash = '(?:\s*USD)?\s*(-|\u2013|\u2014|to)\s*(USD\s*)?'
 
     # Each pattern is in parentheses: a comma binds tighter than +, so without them
     # 'a' + $dash + 'b', 'c' would concatenate an array.
     $patterns = @(
         # 1. salary scale: three or more digits a side, unit optional
-        ('\$\s?[\d,]{3,}(\.\d{2})?' + $dash + '\$?\s?[\d,]{3,}(\.\d{2})?\s*(per hour|hourly|/ ?hr|annually|per year|/ ?yr)?'),
+        ('\$\s?[\d,]{3,}(\.\d{2})?' + $dash + '\$?\s?[\d,]{3,}(\.\d{2})?((?:\s*USD)?\s*(per hour|hourly|/ ?hr|annually|per year|/ ?yr))?'),
         # 2. hourly band: one to three digits a side, UNIT REQUIRED
-        ('(?i)\$\s?\d{1,3}(\.\d{2})?' + $dash + '\$?\s?\d{1,3}(\.\d{2})?\s*(/ ?hr\b|/ ?hour\b|per hour\b|an hour\b|hourly\b)'),
+        ('(?i)\$\s?\d{1,3}(\.\d{2})?' + $dash + '\$?\s?\d{1,3}(\.\d{2})?(?:\s*USD)?\s*(/ ?hr\b|/ ?hour\b|per hour\b|an hour\b|hourly\b)'),
         # 3. thousands written as k: $70k to $150k
         ('\$\s?\d{2,3}(\.\d)?[kK]' + $dash + '\$?\s?\d{2,3}(\.\d)?[kK]\b')
     )
