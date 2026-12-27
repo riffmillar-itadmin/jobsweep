@@ -1960,6 +1960,21 @@ Check 'JV blocks: site name dropped'   $jb.Jobs[0].Location 'Harborview, Westmar
 Check 'JV blocks: last page has no next' $jb.Next ''
 Check 'JV list: next page of another board not followed' (ConvertFrom-JobviteList ($jvTable -replace '/examplelaw/search/', '/otherfirm/search/') 'examplelaw').Next ''
 Check 'JV list: row without a place'   (ConvertFrom-JobviteList '<td class="jv-job-list-name"><a href="/examplelaw/job/o1">Clerk</a></td>' 'examplelaw').Jobs[0].Location ''
+# 1.23.6: on some boards the row itself is the link, around the title and the place.
+$jvLinked = @'
+<ul class="list-unstyled"><li class="row"><a href="/examplelaw/job/oLnK1fwA" class="flex-row">
+  <div class="jv-job-list-name"> Help Desk Analyst &amp; Trainer </div>
+  <div class="flex-col"><div class="jv-job-list-location"> Harborview<span>,</span> Westmark </div><div class="jv-job-type"> Full-Time </div></div></a></li>
+<li class="row"><a href="/examplelaw/job/oLnK1fwB" class="flex-row"><div class="jv-job-list-name"> Paralegal </div>
+  <div class="ml-auto jv-job-list-location"> Hybrid Remote<span>,</span> <div class="jv-meta"> 2 Locations </div></div></a></li>
+<li class="row"><a href="/examplelaw/job/oLnK1fwC" class="flex-row"><div class="jv-job-list-name"> Clerk </div></a></li>
+<li class="row"><a href="/otherfirm/job/oLnK1fwD" class="flex-row"><div class="jv-job-list-name"> Elsewhere </div></a></li></ul>
+<a href="/examplelaw/job/oLnK1fwE">Featured</a><div class="jv-pagination-text"> 1-3 of 3 </div>
+'@
+$jl = ConvertFrom-JobviteList $jvLinked 'examplelaw'
+Check 'JV linked rows: titles'         (($jl.Jobs | ForEach-Object Title) -join ', ') 'Help Desk Analyst & Trainer, Paralegal, Clerk'
+Check 'JV linked rows: places, job type left out' (($jl.Jobs | ForEach-Object Location) -join ' / ') 'Harborview, Westmark / 2 Locations / '
+Check 'JV linked rows: ids and count'  ('{0}|{1}' -f (($jl.Jobs | ForEach-Object Id) -join ','), $jl.Total) 'oLnK1fwA,oLnK1fwB,oLnK1fwC|3'
 Check 'JV list: empty page'            ((ConvertFrom-JobviteList '' 'examplelaw').Jobs.Count) 0
 Check 'JV place: count with a site name' (ConvertTo-JobvitePlace '<div class="jv-meta">2 Locations</div> Operations Center') '2 Locations'
 Check 'JV place: count passes the screen' (Test-LocationMatch (ConvertTo-JobvitePlace 'Hybrid Remote<span>,</span><div>4 Locations</div>')).Ok $true

@@ -638,7 +638,7 @@ function Invoke-SourceProbe {
                 # The first search page, as the collector reads it: up to 50 titles
                 # and the board's own count.
                 $h = [string](Invoke-ScoutRequest "https://jobs.jobvite.com/$($Src.Board)/search?p=0")
-                $titles = @([regex]::Matches($h, '(?is)class="[^"]*\bjv-job-list-name\b[^"]*"[^>]*>\s*<a\b[^>]*>(.*?)</a>') | ForEach-Object { ([Net.WebUtility]::HtmlDecode(($_.Groups[1].Value -replace '<[^>]+>', ''))).Trim() })
+                $titles = @([regex]::Matches($h, '(?is)class="[^"]*\bjv-job-list-name\b[^"]*"[^>]*>\s*(?:<a\b[^>]*>)?(.*?)</(?:a|div|td|span)>') | ForEach-Object { ([Net.WebUtility]::HtmlDecode(($_.Groups[1].Value -replace '<[^>]+>', ''))).Trim() })
                 $qty = 0
                 $c = [regex]::Match($h, '(?i)jv-pagination-text[^>]*>\s*[\d,]+\s*-\s*[\d,]+\s+of\s+([\d,]+)')
                 if ($c.Success) { $qty = [int]($c.Groups[1].Value -replace ',', '') }
