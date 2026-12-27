@@ -132,7 +132,7 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'ConvertFrom-ApplicantProDetail','Get-ApplicantProSitemapId','Get-ApplicantProJobs','Add-ApplicantProDetail',
           'Get-MicrosoftQuery','Get-MicrosoftGapText','Get-MicrosoftJobs','Get-RetryCoolOffWait',
           'Invoke-MicrosoftRetryPass','Get-WebTimeoutParameter','Get-GiveUpLevel',
-          'Get-HttpFailure','Test-HttpNotFound','Get-AdpHost','Get-AdpOtherHost','Get-AdpJobs',
+          'Get-HttpFailure','Test-HttpNotFound','Test-NameFailure','Get-SiteDomain','Get-NameFailureLimit','Add-NameFailure','Invoke-WithRetry','Get-AdpHost','Get-AdpOtherHost','Get-AdpJobs',
           'Get-AdpMyJobsTenant','ConvertFrom-AdpMyJobsRequisition','Get-AdpMyJobs',
           'Get-SmartRecruitersBoard','ConvertFrom-SmartRecruitersBoard','Get-SmartRecruitersUrl',
           'ConvertFrom-SmartRecruitersJobPage','Get-SmartRecruitersJobs','Add-SmartRecruitersDetail',
@@ -1521,6 +1521,55 @@ Check 'Retry-After seconds'           (ConvertFrom-RetryAfter '120') 120
 Check 'Retry-After HTTP-date'         (ConvertFrom-RetryAfter 'Mon, 09 Nov 2026 20:01:30 GMT' -Now ([datetime]::new(2026, 11, 9, 20, 0, 0, [DateTimeKind]::Utc))) 90
 Check 'Retry-After past date is 0'    (ConvertFrom-RetryAfter 'Mon, 09 Nov 2026 19:00:00 GMT' -Now ([datetime]::new(2026, 11, 9, 20, 0, 0, [DateTimeKind]::Utc))) 0
 Check 'Retry-After junk is 0'         (ConvertFrom-RetryAfter 'soon') 0
+
+# A job system that is down (2.0.1). Every site used to be retried in full, so an
+# outage at iCIMS held up a sweep of 19 employers for 13.5 minutes. The errors below
+# are the ones 5.1 and 7 raise; nothing here uses the network.
+Write-Host "`n-- RETRY: sites with no address --"
+$nfWeb    = [System.Net.WebException]::new('The remote name could not be resolved', [System.Net.WebExceptionStatus]::NameResolutionFailure)
+$nfSocket = { param([int]$Code) [Exception]::new('No such host is known.', [System.Net.Sockets.SocketException]::new($Code)) }
+$nfRecord = { param($Exception) [System.Management.Automation.ErrorRecord]::new($Exception, 'x', 'NotSpecified', $null) }
+Check 'no address: 5.1 error'              (Test-NameFailure (& $nfRecord $nfWeb)) $true
+Check 'no address: 7 error, unknown host'  (Test-NameFailure (& $nfRecord (& $nfSocket 11001))) $true
+Check 'no address: 7 error, name only'     (Test-NameFailure (& $nfRecord (& $nfSocket 11004))) $true
+Check 'refused connection has an address'  (Test-NameFailure (& $nfRecord (& $nfSocket 10061))) $false
+Check 'timeout has an address'             (Test-NameFailure (& $nfRecord ([System.Net.WebException]::new('timed out', [System.Net.WebExceptionStatus]::Timeout)))) $false
+Check 'site domain'                        (Get-SiteDomain 'https://careers-example.icims.com/jobs/search?pr=1') 'icims.com'
+Check 'site domain, two-part country end'  (Get-SiteDomain 'https://jobs.example.co.uk/') 'example.co.uk'
+Check 'site domain, no address given'      (Get-SiteDomain '') ''
+
+$script:nfLog = @(); $script:nfTries = 0; $script:nfUp = $false; $script:nfError = $nfWeb
+$script:NameFailures = @{}; $script:MaxAttempts = 5; $script:RetryLater = $false
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Test stand-in for the collector''s own Write-Log; it records the lines.')]
+    param([string]$Message, [string]$Level = 'INFO') $script:nfLog += "[$Level] $Message" }
+function Start-Sleep {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Test stand-in, so the retries take no time.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test stand-in; changes nothing.')]
+    param($Seconds, $Milliseconds) $null = $Seconds, $Milliseconds }
+# How many times a site was tried.
+$nfTry = { param([string]$Uri)
+    $script:nfTries = 0
+    try { $null = Invoke-WithRetry -Uri $Uri -Action { $script:nfTries++; if (-not $script:nfUp) { throw $script:nfError }; 'page' } }
+    catch { Write-Verbose "expected: $($_.Exception.Message)" }
+    return $script:nfTries }
+Check 'outage: first site is retried in full'    (& $nfTry 'https://one.jobs.example/') 5
+Check 'outage: same site again is tried once'    (& $nfTry 'https://one.jobs.example/page2') 1
+Check 'outage: second site is retried in full'   (& $nfTry 'https://two.jobs.example/') 5
+Check 'outage: third site is tried once'         (& $nfTry 'https://three.jobs.example/') 1
+Check 'outage: said once in the log'             (@($script:nfLog -like '*Two jobs.example sites have no address*').Count) 1
+Check 'outage: another domain keeps its retries' (& $nfTry 'https://one.other.example/') 5
+$script:nfError = [System.Net.WebException]::new('timed out', [System.Net.WebExceptionStatus]::Timeout)
+Check 'outage: no reply is tried once too'       (& $nfTry 'https://four.jobs.example/') 1
+Check 'no outage: no reply keeps its retries'    (& $nfTry 'https://two.other.example/') 5
+$script:nfError = [Exception]::new('server error') | Add-Member -NotePropertyName Response -NotePropertyValue ([pscustomobject]@{ StatusCode = 503; Headers = @() }) -PassThru
+Check 'outage: a server error keeps its retries' (& $nfTry 'https://four.jobs.example/') 5
+$script:nfUp = $true
+Check 'outage over: the page comes back'         (Invoke-WithRetry -Uri 'https://five.jobs.example/' -Action { 'page' }) 'page'
+$script:nfUp = $false; $script:nfError = $nfWeb
+Check 'outage over: retries are back in full'    (& $nfTry 'https://six.jobs.example/') 5
+Remove-Item Function:\Start-Sleep, Function:\Write-Log, Function:\Invoke-WithRetry
+$script:NameFailures = @{}
 
 # ---- APPLICANTPRO, added 2026-11-19 (1.9.0) -------------------------------
 # Fictional pages in the shape <tenant>.applicantpro.com serves: the /jobs/ page

@@ -41,7 +41,7 @@ That is what the test suite is for.
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
 | `Initialize-JobSweep.ps1` | ✅ | First-time setup. Creates your profile from the example and never changes a file that is already there. |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1457 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1476 cases, no network. |
 | `Test-JobSweepModule.ps1` | ✅ | Builds the Gallery module, then installs and runs it against a fake employer. No network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
@@ -464,8 +464,8 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1457    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1457    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1476    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1476    0       0 PASS
 
 ########################################################################
 ##  RESULT: PASS  (Pass 2914  Fail 0  Skip 0)
@@ -527,6 +527,13 @@ decide what ships.
 
 ## Changelog
 
+- **2.0.1** (2026-12-27): a job system that is down no longer holds up the sweep.
+  - During an iCIMS outage, each of 19 employers was retried in full, which took 13.5
+    minutes. After two sites on a job system can't be found, its other sites are now
+    tried once each, and the log says so.
+  - The first site that answers puts the retries back. Server errors, and timeouts on
+    any other job system, are retried as before.
+  - 19 new regression cases (1476).
 - **2.0.0** (2026-12-27): JobSweep is a module on the PowerShell Gallery.
   - `Install-Module JobSweep -Scope CurrentUser` adds four commands: `Initialize-JobSweep`,
     `Invoke-JobSweep`, `Find-JobSweepSource` and `Find-JobSweepEmployer`. They run the

@@ -55,6 +55,7 @@
 .PARAMETER MaxAttempts
     Attempts per HTTP request before giving up. Retries cover HTTP 429, 408 and 5xx
     plus bare network faults, with exponential backoff that honours Retry-After.
+    Once two sites of one job system have had no address, the rest get one attempt.
     Default 5.
 
 .PARAMETER WorkdayMaxPostings
@@ -292,6 +293,8 @@
     2.0.0 (2026-12-27): JobSweep is also a module on the PowerShell Gallery, with your
     profile and sweeps in Documents\JobSweep. Initialize-JobSweep sets up a first profile.
     A profile that leaves out an optional list no longer stops the run partway.
+    2.0.1 (2026-12-27): a job system whose sites can't be found no longer holds up the
+    sweep. After two of its sites fail that way, the rest are tried once each.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -324,7 +327,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '2.0.0'
+$JobSweepVersion = '2.0.1'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -750,23 +753,87 @@ function Get-GiveUpLevel {
     return 'ERROR'
 }
 
+# ---- Sites with no address (2.0.1) -------------------------------------------
+# When a job system is down, the names of all its sites can stop having an address.
+# Retrying each employer in full then takes about 40 seconds apiece: on 27 Dec 2026 an
+# iCIMS outage held up a sweep of 19 employers for 13.5 minutes. So the sites that ran
+# out of retries this way are remembered by domain. Any other site is still tried once,
+# and the first that answers puts its domain back to normal. One iCIMS site kept its
+# address in that outage and never replied, so no reply at all counts here too.
+$script:NameFailures = @{}
+
+function Test-NameFailure {
+    <# True when a web error means the site's name has no address. 5.1 says so in the
+       WebException's status, 7 in the socket error inside it. Pure. #>
+    param($ErrorRecord)
+    $e = $ErrorRecord.Exception
+    while ($e) {
+        if ($e -is [System.Net.WebException] -and $e.Status -eq [System.Net.WebExceptionStatus]::NameResolutionFailure) { return $true }
+        if ($e -is [System.Net.Sockets.SocketException] -and "$($e.SocketErrorCode)" -in 'HostNotFound', 'NoData', 'TryAgain') { return $true }
+        $e = $e.InnerException
+    }
+    return $false
+}
+
+function Get-SiteDomain {
+    <# "icims.com" for https://careers-acme.icims.com/jobs, and "acme.co.uk" for
+       https://jobs.acme.co.uk/. '' when there is no host to read. Pure. #>
+    param([string]$Uri)
+    $u = $null
+    if (-not [uri]::TryCreate($Uri, [UriKind]::Absolute, [ref]$u) -or -not $u.Host) { return '' }
+    $p = @($u.Host.ToLowerInvariant() -split '\.')
+    $keep = if ($p.Count -gt 2 -and $p[-1].Length -eq 2 -and $p[-2].Length -le 3) { 3 } else { 2 }
+    return (@($p | Select-Object -Last $keep) -join '.')
+}
+
+function Get-NameFailureLimit {
+    <# How many attempts a site that gives no reply gets: one when it has already run
+       out of retries for want of an address, or when two on its domain have. #>
+    param([string]$Uri, [int]$MaxAttempts)
+    $domain = Get-SiteDomain $Uri
+    if (-not $domain -or -not $script:NameFailures.ContainsKey($domain)) { return $MaxAttempts }
+    $sites = $script:NameFailures[$domain]
+    if ($sites.Count -ge 2 -or $sites.ContainsKey(([uri]$Uri).Host)) { return 1 }
+    return $MaxAttempts
+}
+
+function Add-NameFailure {
+    <# Remembers a site that ran out of retries because its name has no address. #>
+    param([string]$Uri)
+    $domain = Get-SiteDomain $Uri
+    if (-not $domain) { return }
+    if (-not $script:NameFailures.ContainsKey($domain)) { $script:NameFailures[$domain] = @{} }
+    $sites = $script:NameFailures[$domain]
+    $before = $sites.Count
+    $sites[([uri]$Uri).Host] = $true
+    if ($before -eq 1 -and $sites.Count -eq 2) {
+        Write-Log "  Two $domain sites have no address, so it is probably down. Its other sites are tried once each." 'WARN'
+    }
+}
+
 function Invoke-WithRetry {
     <# Retries 429 / 408 / 5xx and bare network faults with exponential backoff,
        honouring Retry-After when the server sends one. Anything else rethrows. #>
     param(
         [Parameter(Mandatory)][scriptblock] $Action,
-        [string] $Label = 'request'
+        [string] $Label = 'request',
+        [string] $Uri
     )
     $attempt = 0
     while ($true) {
         $attempt++
         try {
-            return & $Action
+            & $Action
+            if ($script:NameFailures.Count) { $script:NameFailures.Remove((Get-SiteDomain $Uri)) }
+            return
         } catch {
             $f = Get-HttpFailure $_
+            $noAddress = Test-NameFailure $_
+            $limit = if ($f.Status -eq 0) { Get-NameFailureLimit -Uri $Uri -MaxAttempts $MaxAttempts } else { $MaxAttempts }
             $transient = ($f.Status -eq 429 -or $f.Status -eq 408 -or $f.Status -eq 0 -or
                           ($f.Status -ge 500 -and $f.Status -le 599))
-            if (-not $transient -or $attempt -ge $MaxAttempts) {
+            if (-not $transient -or $attempt -ge $limit) {
+                if ($noAddress) { Add-NameFailure $Uri }
                 if ($f.Status -eq 429) {
                     $later = if ($script:RetryLater) { ' -- will be retried later in the run' } else { '' }
                     Write-Log "$Label : rate limited (429) and out of retries after $attempt attempts$later" (Get-GiveUpLevel $script:RetryLater)
@@ -832,7 +899,7 @@ function Invoke-Json {
     }
     if ($Headers)    { $p['Headers']    = $Headers }
     if ($WebSession) { $p['WebSession'] = $WebSession }
-    $r = Invoke-WithRetry -Label $Label -Action { Invoke-WebRequest -UseBasicParsing @p }
+    $r = Invoke-WithRetry -Label $Label -Uri $Uri -Action { Invoke-WebRequest -UseBasicParsing @p }
     $text = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()).TrimStart([char]0xFEFF)
     try { return ($text | ConvertFrom-Json) }
     catch { Write-Verbose "$Label : the reply is not JSON: $($_.Exception.Message)"; return $text }
@@ -845,7 +912,7 @@ function Invoke-Utf8Json {
        bytes gives both editions the same text. #>
     param([string]$Uri)
     $t = $script:WebTimeout
-    $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action {
+    $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Uri $Uri -Action {
         Invoke-WebRequest -Uri $Uri -UserAgent $UserAgent -UseBasicParsing @t
     }
     return (Repair-EightfoldJson ([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())) | ConvertFrom-Json)
@@ -854,7 +921,7 @@ function Invoke-Utf8Json {
 function Invoke-Html {
     param([string]$Uri)
     $t = $script:WebTimeout
-    return (Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action {
+    return (Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Uri $Uri -Action {
         Invoke-WebRequest -Uri $Uri -UserAgent $UserAgent -UseBasicParsing @t
     }).Content
 }
@@ -1829,7 +1896,7 @@ function Get-BoardPage {
     param([string]$Uri, [string]$HostPattern, [switch]$Once)
     $t = $script:WebTimeout
     $get = { Invoke-WebRequest -Uri $Uri -UserAgent $UserAgent -UseBasicParsing @t }
-    $r = if ($Once) { & $get } else { Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action $get }
+    $r = if ($Once) { & $get } else { Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Uri $Uri -Action $get }
     # Windows PowerShell 5.1 has the final address in ResponseUri, PowerShell 7 in RequestMessage.
     $base = $r.BaseResponse
     $end = Get-JsonValue $base 'ResponseUri'
@@ -5013,7 +5080,7 @@ function Invoke-TaleoText {
         $p['ContentType'] = if ($Body[0] -eq '{') { 'application/json' } else { 'application/x-www-form-urlencoded' }
         if ($Body[0] -eq '{') { $p['Headers'] = @{ tz = 'GMT-08:00' } }
     }
-    $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action { Invoke-WebRequest @p }
+    $r = Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Uri $Uri -Action { Invoke-WebRequest @p }
     return [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
 }
 
