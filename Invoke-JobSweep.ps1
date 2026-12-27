@@ -257,6 +257,9 @@
     1.23.1 (2026-12-26): a posting is remembered by its employer as well as its number.
     Two employers using the same number used to hide the second one's posting as already
     seen. An existing _seen.json is carried over as each employer is next read.
+    1.23.2 (2026-12-26): every page of a SmartRecruiters board is read. A board shown as
+    one long list stopped at its first page with no warning, and a group whose name is a
+    place never got past the postings the board page shows.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -289,7 +292,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.1'
+$JobSweepVersion = '1.23.2'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -3390,9 +3393,10 @@ function ConvertFrom-SmartRecruitersBoard {
     <# A board page, or one of its fragments, reduced to its postings and the
        paging data the board's script reads. Returns @{ Jobs; Groups; More;
        Pages; Page }: Jobs is @{ Id; Title; Url } once per posting id, Groups is
-       @{ Name; Qty; Ids; More; Type; Value } per department section, and More,
-       Pages and Page come from the js-openings-load block (empty or 0 when the
-       HTML has none). Pure. #>
+       @{ Name; Qty; Ids; More; Type; Value } per section (a department or a
+       place), and More, Pages and Page come from the js-openings-load block
+       (empty or 0 when the HTML has none). A board with no groups is one flat
+       list: it has More but no page count, so Pages is 0. Pure. #>
     param([string]$Html, [string]$Board)
     $Html = [string]$Html
     $jobs = [System.Collections.Generic.List[object]]::new()
@@ -3420,13 +3424,16 @@ function ConvertFrom-SmartRecruitersBoard {
             $more = [Net.WebUtility]::HtmlDecode($b.Groups[1].Value)
             $tag = $b.Value
             if ($tag -match '\bdata-type="([^"]*)"') { $type = $Matches[1] }
-            if ($tag -match '\bdata-value="([^"]*)"') { $value = $Matches[1] }
+            # The value arrives encoded ("Harborview%2C%20WM") and is encoded again when
+            # the address is built, so it is kept here in plain text.
+            if ($tag -match '\bdata-value="([^"]*)"') { $value = [uri]::UnescapeDataString([Net.WebUtility]::HtmlDecode($Matches[1])) }
         }
         $ids = @([regex]::Matches($sec, '(?i)jobs\.smartrecruiters\.com/' + [regex]::Escape($Board) + '/(\d{6,})') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
         $groups += ,@{ Name = $name; Qty = [int]$s.Groups[1].Value; Ids = $ids; More = $more; Type = $type; Value = $value }
     }
     $more = ''; $pages = 0; $page = 0
-    $l = [regex]::Match($Html, '(?is)<div\b[^>]*class="[^"]*js-openings-load[^"]*"[^>]*>|<div\b[^>]*data-groups-pages="[^"]*"[^>]*>')
+    # A div on a grouped board, the ul of postings itself on a flat one.
+    $l = [regex]::Match($Html, '(?is)<(?:div|ul)\b[^>]*class="[^"]*js-openings-load[^"]*"[^>]*>|<div\b[^>]*data-groups-pages="[^"]*"[^>]*>')
     if ($l.Success) {
         if ($l.Value -match '\bdata-more="([^"]+)"') { $more = [Net.WebUtility]::HtmlDecode($Matches[1]) }
         if ($l.Value -match '\bdata-groups-pages="(\d+)"') { $pages = [int]$Matches[1] }
@@ -3490,8 +3497,23 @@ function Get-SmartRecruitersJobs {
     $first = ConvertFrom-SmartRecruitersBoard (Invoke-Html "https://careers.smartrecruiters.com/$board") $board
     & $add $first
     $groups += @($first.Groups)
+    # A flat list names no number of pages, so it is read until a page adds nothing.
+    if ($first.More -and $first.Pages -eq 0) {
+        $done = $false
+        for ($p = $first.Page + 1; $p -le 200; $p++) {
+            Start-Sleep -Milliseconds $script:Throttle
+            $before = $all.Count
+            try { & $add (ConvertFrom-SmartRecruitersBoard (Invoke-Html (Get-SmartRecruitersUrl $first.More "page=$p")) $board) }
+            catch {
+                Write-Log ("   SmartRecruiters {0}: page {1} failed ({2}); keeping the {3} postings read so far" -f $Src.Company, $p, $_.Exception.Message, $all.Count) 'WARN'
+                $done = $true; break
+            }
+            if ($all.Count -eq $before) { $done = $true; break }
+        }
+        if (-not $done) { Write-Log ("   SmartRecruiters {0}: stopped after 200 pages with {1} postings; the board may have more" -f $Src.Company, $all.Count) 'WARN' }
+    }
     # More groups: the script asks for page data-page + 1 while it is below data-groups-pages.
-    if ($first.More) {
+    elseif ($first.More) {
         for ($p = $first.Page + 1; $p -lt $first.Pages -and $p -le 50; $p++) {
             Start-Sleep -Milliseconds $script:Throttle
             $r = ConvertFrom-SmartRecruitersBoard (Invoke-Html (Get-SmartRecruitersUrl $first.More "page=$p")) $board
