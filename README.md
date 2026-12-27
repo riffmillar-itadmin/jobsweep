@@ -431,6 +431,12 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.2** (2026-12-26): every page of a SmartRecruiters board is read.
+  - Some boards are one long list with no department groups. The reader stopped at the
+    first page there, 49 postings on a board of nearly 300, and logged no warning.
+  - On boards grouped by place, the postings behind a group's "more" link were missed.
+  - The source scout says when it counted only the first page of such a board.
+  - 9 new regression cases (1372).
 - **1.23.1** (2026-12-26): a new posting is no longer hidden because another employer
   used the same number.
   - The sweep remembered a posting by provider and number. On Workday, ADP, iCIMS,

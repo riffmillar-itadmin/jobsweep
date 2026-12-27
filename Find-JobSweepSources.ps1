@@ -625,6 +625,8 @@ function Invoke-SourceProbe {
                 else {
                     $r.Answered = $true; $r.Postings = [math]::Max($qty, $titles.Count); $r.Titles = $titles
                     if ($r.Postings -gt $titles.Count) { $r.Note = 'titles from the first page only' }
+                    # A board that is one flat list states no total, only that there are more.
+                    elseif ($qty -eq 0 -and $h -match '(?i)<ul\b[^>]*\bjs-openings-load\b') { $r.Note = 'counted on the first page; the board may have more' }
                 }
             }
             'Ashby' {

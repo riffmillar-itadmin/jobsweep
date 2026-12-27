@@ -1683,6 +1683,50 @@ Check 'SR: short read still returns'  $srS.Count 5
 Check 'SR: short read is a warning'   (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') -and $_ -like "*the board's groups say 6 postings but 5 were read*" }).Count) 1
 $script:srShort = $false
 
+# 1.23.2: a board with no groups is one flat list whose "load more" block is the
+# ul itself, with no page count. It used to stop at the first page in silence.
+$srFlat = '<section class="openings-section opening opening--columned"><ul data-page="0" data-more="/ExampleFlat/api/more" class="opening-jobs js-openings-load">' +
+    ((& $srLi '744000000000401' 'Store Associate') + (& $srLi '744000000000402' 'Store Lead') -replace 'ExampleOutfitters1', 'ExampleFlat') + '</ul></section>'
+$sf = ConvertFrom-SmartRecruitersBoard $srFlat 'ExampleFlat'
+Check 'SR flat board: more link read' ('{0}|{1}|{2}|{3}' -f $sf.More, $sf.Pages, $sf.Page, $sf.Groups.Count) '/ExampleFlat/api/more|0|0|0'
+$script:srFlatFail = $false
+function Invoke-Html { param([string]$Uri)
+    $script:srCalls += $Uri
+    $more = @{ '1' = '744000000000403', 'Systems Administrator'; '2' = '744000000000404', 'Network Engineer' }
+    if ($Uri -eq 'https://careers.smartrecruiters.com/ExampleFlat') { return $srFlat }
+    if ($Uri -match '/ExampleFlat/api/more\?page=(\d+)$') {
+        $n = $Matches[1]
+        if ($script:srFlatFail -and $n -eq '2') { throw 'HTTP 503 from the fake page' }
+        if ($more.ContainsKey($n)) { return ((& $srLi $more[$n][0] $more[$n][1]) -replace 'ExampleOutfitters1', 'ExampleFlat') }
+        return ''
+    }
+    throw "HTTP 404 from the fake page $Uri"
+}
+$srFlatSrc = @{ Company = 'Example Flat'; Board = 'ExampleFlat' }
+$script:srCalls = @(); $script:testLog = @()
+$srF = @(Get-SmartRecruitersJobs $srFlatSrc)
+Check 'SR flat board: every page read' (($srF | ForEach-Object Title) -join ', ') 'Store Associate, Store Lead, Systems Administrator, Network Engineer'
+Check 'SR flat board: stops at the empty page' (($script:srCalls | ForEach-Object { ($_ -split '/')[-1] }) -join ' ') 'ExampleFlat more?page=1 more?page=2 more?page=3'
+Check 'SR flat board: full read, no warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
+$script:srFlatFail = $true; $script:testLog = @()
+Check 'SR flat board: failed page keeps the rest' @(Get-SmartRecruitersJobs $srFlatSrc).Count 3
+Check 'SR flat board: failed page is a warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') -and $_ -like '*Example Flat: page 2 failed*keeping the 3 postings*' }).Count) 1
+
+# 1.23.2: a group by place has an encoded value, and encoding it twice got no postings.
+$srPlace = '<div data-groups-pages="1" data-page="0" data-more="/ExamplePlaces/api/groups" class="js-openings-load"><section data-qty="2" class="openings-section"><h3 class="opening-title title">Harborview, WM</h3><ul>' +
+    ((& $srLi '744000000000501' 'Store Lead') -replace 'ExampleOutfitters1', 'ExamplePlaces') +
+    '</ul><a data-page="0" data-value="Harborview%2C%20WM%2C%20US" data-type="location" data-more="/ExamplePlaces/api/more" class="js-more">Show more</a></section></div>'
+Check 'SR place group: value in plain text' (ConvertFrom-SmartRecruitersBoard $srPlace 'ExamplePlaces').Groups[0].Value 'Harborview, WM, US'
+function Invoke-Html { param([string]$Uri)
+    if ($Uri -eq 'https://careers.smartrecruiters.com/ExamplePlaces') { return $srPlace }
+    if ($Uri -ceq 'https://careers.smartrecruiters.com/ExamplePlaces/api/more?type=location&value=Harborview%2C%20WM%2C%20US&page=1') { return ((& $srLi '744000000000502' 'IT Technician') -replace 'ExampleOutfitters1', 'ExamplePlaces') }
+    return ''
+}
+$script:testLog = @()
+Check 'SR place group: the rest is read' ((@(Get-SmartRecruitersJobs @{ Company = 'Example Places'; Board = 'ExamplePlaces' }) | ForEach-Object Title) -join ', ') 'Store Lead, IT Technician'
+Check 'SR place group: counts match, no warning' (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
+function Invoke-Html { param([string]$Uri) if ($Uri -like '*/744000000000201') { return $srJob }; throw "HTTP 404 from the fake page $Uri" }
+
 Add-SmartRecruitersDetail $sr[2]
 Check 'SR detail: place filled'       $sr[2].Location 'Harborview, WM'
 Check 'SR detail: date filled'        $sr[2].Posted '2026-11-02'
