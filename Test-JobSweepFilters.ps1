@@ -2251,7 +2251,33 @@ function Invoke-WebRequest {
 }
 $UserAgent = 'test'; $script:WebTimeout = @{}
 Check 'JSON with no charset keeps its accents' ((Invoke-Utf8Json 'https://abcd.fa.us2.oraclecloud.com/x?y').Name -ceq $orPlace) $true
-Remove-Item Function:\Invoke-WebRequest, Function:\Invoke-WithRetry
+# 1.23.5: the same for every other provider, which all go through Invoke-Json.
+$script:ijReply = ''; $script:ijSent = ''
+# Earlier sections replaced Invoke-Json with fakes and removed it, so load the real one again.
+$ijFn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-Json' }, $true))
+. ([scriptblock]::Create($ijFn[0].Extent.Text))
+function Invoke-WebRequest {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the web cmdlet, so the reader runs with no network.')]
+    param($Uri, $Method, $UserAgent, [switch]$UseBasicParsing, $Headers, $WebSession, $Body, $ContentType)
+    $null = $Uri, $UserAgent, $UseBasicParsing, $WebSession
+    $script:ijSent = "$Method|$ContentType|$Body|$(if ($Headers) { $Headers.token })"
+    $b = [Text.Encoding]::UTF8.GetBytes($script:ijReply)
+    [pscustomobject]@{ Content = [Text.Encoding]::GetEncoding(28591).GetString($b); RawContentStream = [IO.MemoryStream]::new($b) }
+}
+$script:ijReply = '{"Name":"' + $orPlace + '","jobs":[{"id":1}]}'
+$ij = Invoke-Json 'https://example.org/jobs?x=1'
+Check 'Invoke-Json: accents kept with no charset' ($ij.Name -ceq $orPlace) $true
+Check 'Invoke-Json: a plain read sends no body'   $script:ijSent 'Get|||'
+$null = Invoke-Json -Uri 'https://example.org/jobs' -Method Post -Body @{ page = 1 } -Headers @{ token = 't' }
+Check 'Invoke-Json: body and headers still sent'  $script:ijSent 'Post|application/json|{"page":1}|t'
+$script:ijReply = '[{"id":1},{"id":2}]'
+Check 'Invoke-Json: a list stays a list'          @(Invoke-Json 'https://example.org/jobs').Count 2
+$script:ijReply = [string][char]0xFEFF + '{"id":7}'
+Check 'Invoke-Json: a byte order mark is dropped' (Invoke-Json 'https://example.org/jobs').id 7
+$script:ijReply = '<html>Sign in</html>'
+Check 'Invoke-Json: a page that is not JSON comes back as text' (Invoke-Json 'https://example.org/jobs') '<html>Sign in</html>'
+Remove-Item Function:\Invoke-WebRequest, Function:\Invoke-WithRetry, Function:\Invoke-Json
 
 $script:testLog = @()
 function Write-Log {
@@ -3373,15 +3399,16 @@ $swDir = Join-Path ([IO.Path]::GetTempPath()) ('jobsweep-run-' + [guid]::NewGuid
 $null = New-Item -ItemType Directory -Path (Join-Path $swDir 'Sweeps') -Force
 $swState = Join-Path (Join-Path $swDir 'Sweeps') '_seen.json'
 $swFake = @{ clinic = @('X-1', 'X-2'); museum = @('X-2') }
-function Invoke-RestMethod {
+function Invoke-WebRequest {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
         Justification = 'Test stand-in for the web cmdlet, so the collector runs with no network.')]
-    param($Uri, $Method, $UserAgent, $Body, $ContentType, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $WebSession)
-    $null = $Method, $UserAgent, $ContentType, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $WebSession
+    param($Uri, $Method, $UserAgent, $Body, $ContentType, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $WebSession, [switch]$UseBasicParsing)
+    $null = $Method, $UserAgent, $ContentType, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $WebSession, $UseBasicParsing
     $ids = if ([string]$Uri -match '/cxs/(\w+)/') { $swFake[$Matches[1]] }
     $start = [int]($Body | ConvertFrom-Json).offset
     $rows = if ($start -eq 0) { foreach ($i in $ids) { [pscustomobject]@{ title = 'Night Baker'; externalPath = "/job/Harborview/Night-Baker_$i"; locationsText = 'Harborview, WM'; postedOn = 'Posted Today'; bulletFields = @($i) } } }
-    [pscustomobject]@{ total = @($ids).Count; jobPostings = @($rows) }
+    $json = ConvertTo-Json -Depth 5 -Compress -InputObject ([pscustomobject]@{ total = @($ids).Count; jobPostings = @($rows) })
+    [pscustomobject]@{ RawContentStream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json)) }
 }
 try {
     $swProfile = Join-Path $swDir 'sources.psd1'
@@ -3403,7 +3430,7 @@ try {
     $swFake.clinic = @('X-1'); $swFake.museum = @()
     Check 'sweep run: a quiet day carries the state over' ('{0}|{1}' -f (& $swRun), (Get-Content -LiteralPath $swState -Raw | ConvertFrom-Json).'Workday|clinic|X-1') 'nothing new|2025-12-01-0900'
 } finally {
-    Remove-Item Function:\Invoke-RestMethod
+    Remove-Item Function:\Invoke-WebRequest
     Remove-Item -LiteralPath $swDir -Recurse -Force
 }
 
