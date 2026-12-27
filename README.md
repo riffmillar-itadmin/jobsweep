@@ -431,6 +431,20 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.3** (2026-12-26): Dayforce postings that share a requisition number no longer
+  hide each other.
+  - Some employers list many postings under one requisition number. The sweep remembered
+    the number, so once one posting was seen the others never showed. It now remembers
+    each posting's own id.
+  - `_seen.json` is carried over by itself, dates included. Where several current
+    postings share a number, nothing says which one was seen, so they are shown once more.
+  - Some employers repost a job every week and leave every copy listed. Copies with the
+    same number, title and place are reported once, the newest one. The rest are in the
+    screened file with that reason.
+  - A job reposted after the earlier copy was taken down is reported as new. If you
+    applied to it, `_applied.txt` still screens it out by number.
+  - Pay is found on an employer's second and later job boards, which answered 404.
+  - 24 new regression cases (1396).
 - **1.23.2** (2026-12-26): every page of a SmartRecruiters board is read.
   - Some boards are one long list with no department groups. The reader stopped at the
     first page there, 49 postings on a board of nearly 300, and logged no warning.

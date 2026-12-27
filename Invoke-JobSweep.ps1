@@ -260,6 +260,10 @@
     1.23.2 (2026-12-26): every page of a SmartRecruiters board is read. A board shown as
     one long list stopped at its first page with no warning, and a group whose name is a
     place never got past the postings the board page shows.
+    1.23.3 (2026-12-26): a Dayforce posting is remembered by its own id. Employers list
+    several postings under one requisition number, and once one of them was seen the
+    others were hidden. Copies of one posting are reported once. Pay is also found on an
+    employer's second and later boards.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -292,7 +296,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.2'
+$JobSweepVersion = '1.23.3'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1501,39 +1505,97 @@ function Get-PostingScope {
     return ([string]$s).ToLowerInvariant()
 }
 
-function Test-SeenPosting {
-    <# True when an earlier run reported this posting. State written before 1.23.1 has
-       keys with no employer in them. Such a key still counts until its employer has
-       been read once under the new keys (its _scope mark), unless two employers in
-       this run share the number: then nothing says whose it was, and showing a
-       posting twice costs less than hiding one. Pure. #>
+function Get-PostingId {
+    <# The posting's own id where the provider lists several postings under one
+       requisition number (Dayforce), else ''. Pure. #>
+    param($Posting)
+    if ($Posting.PSObject.Properties.Name -contains 'PostingId') { return [string]$Posting.PostingId }
+    return ''
+}
+
+function Get-PostingKey {
+    <# The key a posting is remembered by. "id" keeps a posting id apart from a
+       requisition number, since both can be small numbers at one employer. Pure. #>
+    param($Posting)
+    if (-not $Posting.Scope) { return "$($Posting.Source)|$($Posting.ReqId)" }
+    $id = Get-PostingId $Posting
+    if ($id) { return "$($Posting.Source)|$($Posting.Scope)|id$id" }
+    return "$($Posting.Source)|$($Posting.Scope)|$($Posting.ReqId)"
+}
+
+function Get-OldKey {
+    <# The keys an earlier version used for a posting, newest first, each with the
+       mark that ends its use: @{ Key; Mark }. Before 1.23.3 a Dayforce key held the
+       requisition number, and before 1.23.1 no key named the employer. Pure. #>
+    param($Posting)
+    if (-not $Posting.Scope) { return }
+    if (Get-PostingId $Posting) { @{ Key = "$($Posting.Source)|$($Posting.Scope)|$($Posting.ReqId)"; Mark = "_id|$($Posting.Source)|$($Posting.Scope)" } }
+    @{ Key = "$($Posting.Source)|$($Posting.ReqId)"; Mark = "_scope|$($Posting.Source)|$($Posting.Scope)" }
+}
+
+function Get-SeenKey {
+    <# The entry in the state table that says an earlier run reported this posting, or
+       '' when none does. An old key counts until its employer has been read once under
+       the new ones (its mark), unless two postings in this run could both own it: then
+       nothing says whose it was, and showing a posting twice costs less than hiding
+       one. Pure. #>
     param($Posting, [hashtable]$Seen, [hashtable]$Shared)
-    if ($Seen.ContainsKey([string]$Posting.Key)) { return $true }
-    if (-not $Posting.Scope) { return $false }
-    $old = "$($Posting.Source)|$($Posting.ReqId)"
-    return ($Seen.ContainsKey($old) -and -not $Seen.ContainsKey("_scope|$($Posting.Source)|$($Posting.Scope)") -and -not $Shared.ContainsKey($old))
+    if ($Seen.ContainsKey([string]$Posting.Key)) { return [string]$Posting.Key }
+    foreach ($o in @(Get-OldKey $Posting)) {
+        if ($Seen.ContainsKey($o.Key) -and -not $Seen.ContainsKey($o.Mark) -and -not $Shared.ContainsKey($o.Key)) { return $o.Key }
+    }
+    return ''
+}
+
+function Test-SeenPosting {
+    <# True when an earlier run reported this posting. Pure. #>
+    param($Posting, [hashtable]$Seen, [hashtable]$Shared)
+    return [bool](Get-SeenKey $Posting $Seen $Shared)
 }
 
 function Get-SharedNumber {
-    <# The old-style keys that more than one employer uses in this run. Pure. #>
+    <# The old-style keys that more than one employer, or more than one posting with
+       its own id, uses in this run. Pure. #>
     param([object[]]$Posting)
     $first = @{}; $shared = @{}
     foreach ($p in @($Posting | Where-Object { $_ -and $_.Scope })) {
-        $old = "$($p.Source)|$($p.ReqId)"
-        if (-not $first.ContainsKey($old)) { $first[$old] = $p.Scope } elseif ($first[$old] -ne $p.Scope) { $shared[$old] = $true }
+        $owner = "$($p.Scope)|$(Get-PostingId $p)"
+        foreach ($o in @(Get-OldKey $p)) {
+            if (-not $first.ContainsKey($o.Key)) { $first[$o.Key] = $owner } elseif ($first[$o.Key] -ne $owner) { $shared[$o.Key] = $true }
+        }
     }
     return $shared
 }
 
+function Add-RepeatScreen {
+    <# Screens out the copies of one posting: same employer, number, title and place,
+       each listed under its own id. The newest copy stays, or none when an earlier run
+       reported a copy that is still listed. Returns how many it screened out. #>
+    param([object[]]$Posting, [object[]]$New)
+    $isNew = @{}; $kept = @{}; $seenOne = @{}; $count = 0
+    foreach ($p in @($New | Where-Object { $_ -and (Get-PostingId $_) })) { $isNew[[string]$p.Key] = $true }
+    foreach ($p in @($Posting | Where-Object { $_ -and (Get-PostingId $_) })) {
+        $same = $p.Source, $p.Scope, $p.ReqId, $p.Title, $p.Location -join '|'
+        if (-not $isNew.ContainsKey([string]$p.Key)) { $seenOne[$same] = $true; continue }
+        if (-not $kept.ContainsKey($same) -or [string]::CompareOrdinal([string]$p.Posted, [string]$kept[$same].Posted) -gt 0) { $kept[$same] = $p }
+    }
+    foreach ($p in @($New | Where-Object { $_ -and (Get-PostingId $_) })) {
+        $same = $p.Source, $p.Scope, $p.ReqId, $p.Title, $p.Location -join '|'
+        if (-not $seenOne.ContainsKey($same) -and [object]::ReferenceEquals($p, $kept[$same])) { continue }
+        $p.Screen = 'out'; $p.Reason = 'copy of another posting: same number, title and place'; $count++
+    }
+    return $count
+}
 function Add-SeenPosting {
     <# Records a run's postings in the state table, and returns how many entries that
        added. A posting known by its old key keeps the date it was first seen. #>
     param([object[]]$Posting, [hashtable]$Seen, [hashtable]$Shared, [string]$Stamp)
     $before = $Seen.Count; $marks = @{}
     foreach ($p in @($Posting | Where-Object { $_ })) {
-        if ($p.Scope) { $marks["_scope|$($p.Source)|$($p.Scope)"] = $true }
+        foreach ($o in @(Get-OldKey $p)) { $marks[$o.Mark] = $true }
         if ($Seen.ContainsKey([string]$p.Key)) { continue }
-        $Seen[[string]$p.Key] = if (Test-SeenPosting $p $Seen $Shared) { $Seen["$($p.Source)|$($p.ReqId)"] } else { $Stamp }
+        $known = Get-SeenKey $p $Seen $Shared
+        $Seen[[string]$p.Key] = if ($known) { $Seen[$known] } else { $Stamp }
     }
     # Marked last: a mark ends the use of the old keys, and the rows above still need them.
     foreach ($m in $marks.Keys) { if (-not $Seen.ContainsKey($m)) { $Seen[$m] = $Stamp } }
@@ -1552,9 +1614,9 @@ function Save-SeenState {
 }
 
 function Get-SeenCount {
-    <# Postings in the state table, without the _scope marks. Pure. #>
+    <# Postings in the state table, without the _scope and _id marks. Pure. #>
     param([hashtable]$Seen)
-    return @($Seen.Keys | Where-Object { $_ -notlike '_scope|*' }).Count
+    return @($Seen.Keys | Where-Object { $_ -notlike '_scope|*' -and $_ -notlike '_id|*' }).Count
 }
 
 function Test-AppliedPosting {
@@ -2715,6 +2777,9 @@ function ConvertFrom-DayforcePosting {
     $id = if (& $has $Job 'jobPostingId') { [string]$Job.jobPostingId } else { '' }
     $req = if (& $has $Job 'jobReqId') { [string]$Job.jobReqId } else { $id }
     $title = if (& $has $Job 'jobTitle') { [string]$Job.jobTitle } else { '' }
+    # The detail address needs the board's number. The first board is 1; an employer's
+    # second one answered 404 under 1 until 1.23.3.
+    $boardNo = if ((& $has $Job 'jobBoardId') -and "$($Job.jobBoardId)" -match '^\d+$') { [string]$Job.jobBoardId } else { '1' }
     # PowerShell 7 turns an ISO timestamp into a DateTime while parsing the JSON and
     # 5.1 leaves it a string. Write both back as the same ISO text.
     $posted = ''
@@ -2743,7 +2808,7 @@ function ConvertFrom-DayforcePosting {
     if ($remote) { $locs = @('Remote') + $locs }
 
     return @{
-        Id = $id; ReqId = $req; Title = $title; Posted = $posted
+        Id = $id; ReqId = $req; Title = $title; Posted = $posted; BoardNo = $boardNo
         Location = ($locs -join ' | '); Remote = $remote; Html = $html
     }
 }
@@ -2825,11 +2890,12 @@ function Get-DayforceJobs {
             $seenIds[$f.Id] = $true
             $newThisPage++
             $url = "https://jobs.dayforcehcm.com/en-US/$ns/$board/jobs/$($f.Id)"
-            $detail = "https://jobs.dayforcehcm.com/api/geo/$ns/jobposting/$ns/en-US/1/$($f.Id)"
+            $detail = "https://jobs.dayforcehcm.com/api/geo/$ns/jobposting/$ns/en-US/$($f.BoardNo)/$($f.Id)"
             $out += (New-Posting -Source 'Dayforce' -Company $Src.Company -Title $f.Title `
                         -Location $f.Location -Url $url -ReqId $f.ReqId -Posted $f.Posted `
                         -Content (Convert-HtmlToText $f.Html) |
                      Add-Member -NotePropertyName DetailPath -NotePropertyValue $detail -PassThru |
+                     Add-Member -NotePropertyName PostingId -NotePropertyValue $f.Id -PassThru |
                      Add-Member -NotePropertyName DayforceNamespace -NotePropertyValue $ns -PassThru)
         }
 
@@ -5053,7 +5119,7 @@ foreach ($src in $sources) {
         }
         Write-Log "   $($got.Count) postings"
         $scope = Get-PostingScope $src
-        if ($scope) { foreach ($p in $got) { $p.Scope = $scope; $p.Key = "$($p.Source)|$scope|$($p.ReqId)" } }
+        if ($scope) { foreach ($p in $got) { $p.Scope = $scope; $p.Key = Get-PostingKey $p } }
         $all += $got
     } catch {
         Write-Log "   FAILED $($src.Company): $($_.Exception.Message)" 'ERROR'
@@ -5081,7 +5147,10 @@ if ($new.Count -eq 0) {
 
 # --- title and location screen (cheap, runs before detail fetches) --------
 $appliedHits = 0
+$repeats = Add-RepeatScreen $all $new
+if ($repeats -gt 0) { Write-Log "$repeats new postings are copies of another one (same number, title and place); screened out." }
 foreach ($p in $new) {
+    if ($p.Screen -eq 'out') { continue }
     if (Test-AppliedPosting $p $applied) { $p.Screen = 'out'; $p.Reason = 'already applied'; $appliedHits++; continue }
     $t = Test-TitleMatch $p.Title
     if (-not $t.Ok) { $p.Screen = 'out'; $p.Reason = $t.Reason; continue }
