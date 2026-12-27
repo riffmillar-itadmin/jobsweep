@@ -431,6 +431,13 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.7** (2026-12-27): Lever postings are read in full.
+  - A posting open in several places showed only the first one, so your location rules
+    could drop a job you wanted. Every place is now read, and a posting marked remote
+    says so.
+  - The employer's own pay range and the closing text are read too. Pay stated only
+    there was reported as blank.
+  - 10 new regression cases (1421).
 - **1.23.6** (2026-12-26): Jobvite boards with a second page layout are read.
   - On some boards the whole row is one link around the title and the place. No row
     was recognised there, so the employer failed with "none could be read".
