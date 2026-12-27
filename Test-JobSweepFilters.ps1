@@ -536,6 +536,11 @@ Check 'between, hourly'       (Get-PayRange 'The hourly rate is between $31.10 a
 Check 'USD after, no dollar'  (Get-PayRange 'The target salary range for this position is 98,000 - 121,000 USD. The salary offered') '$98,000 - $121,000'
 Check 'USD before, no dollar' (Get-PayRange 'Annual salary: USD 98,000 to 121,000 per year') '$98,000 - $121,000 per year'
 Check 'between, floor applies' ((Test-PayFloor (Get-PayRange 'base pay is between $50,000 and $60,000 per year') -Floor 80000) -like 'pay tops out at about $60,000*') $true
+Check 'USD after each side'   (Get-PayRange 'The base salary is $71,500.00 USD to $93,500.00 USD annually.') '$71,500.00 USD to $93,500.00 USD annually'
+Check 'USD after, dash'       (Get-PayRange 'Salary: $71,500 USD - $93,500 USD plus bonus') '$71,500 USD - $93,500'
+Check 'USD after, hourly'     (Get-PayRange 'Pays $31.25 USD to $42.75 USD per hour') '$31.25 USD to $42.75 USD per hour'
+Check 'USD after, yearly top' (Get-AnnualPayTop (Get-PayRange 'Salary: $71,500 USD - $93,500 USD')) 93500
+Check 'USD after a copay'     (Get-PayRange 'Copays run from $5 USD to $10 USD per visit') ''
 Check 'pay scale, cents only' (Get-PayRange 'The pay scale is $38.40 - $55.90 USD. However') '$38.40 - $55.90'
 Check 'pay range, longer label' (Get-PayRange 'Pay Range for in-state applicants is $28.15 - $40.25') '$28.15 - $40.25'
 Check 'budget between not pay' (Get-PayRange 'Manage budgets between $100,000 and $500,000 per year.') ''
