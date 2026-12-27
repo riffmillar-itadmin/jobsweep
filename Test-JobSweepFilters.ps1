@@ -116,7 +116,7 @@ if ($parseErrors) {
 $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteTitle','Test-RemoteFlags',
           'Test-LicenceRequired','Get-DegreeFlag','Get-PayRange','Repair-TitleCase','Test-DeveloperRole',
           'Test-PhysicalDemand','Get-AnnualPayTop','Test-PayFloor','Test-TravelLimit','Test-IsRequisitionId','Test-LooksLikeLocationList','Resolve-WorkdayBullets',
-          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Get-PostingScope','Test-SeenPosting','Get-SharedNumber','Add-SeenPosting','Get-SeenCount','Merge-JobSweepProfile',
+          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Get-PostingScope','Get-PostingId','Get-PostingKey','Get-OldKey','Get-SeenKey','Test-SeenPosting','Get-DayforceJobs','Get-SharedNumber','Add-RepeatScreen','Add-SeenPosting','Get-SeenCount','Merge-JobSweepProfile',
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
           'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','Get-LeverJobs',
@@ -560,6 +560,7 @@ $dfJson = @'
 '@ | ConvertFrom-Json
 $df = @($dfJson | ForEach-Object { ConvertFrom-DayforcePosting $_ })
 Check 'df id'                   $df[0].Id        '9101'
+Check 'df board number, default' $df[0].BoardNo  '1'
 Check 'df req # from jobReqId'  $df[0].ReqId     '4402'
 Check 'df req # falls back'     $df[1].ReqId     '9102'
 Check 'df title'                $df[0].Title     'Endpoint Engineer'
@@ -584,6 +585,24 @@ Check 'df zero not pay'         (Get-DayforcePay (& $dfAttr @{ HiringMinRate = '
 Check 'df no attributes'        (Get-DayforcePay @()) ''
 Check 'df other value key'      (Get-DayforcePay @([pscustomobject]@{ name = 'HiringMinRate'; attributeValue = '60000' },
                                                   [pscustomobject]@{ name = 'HiringMaxRate'; attributeValue = '75000' })) '$60,000 - $75,000'
+
+# 1.23.3: the reader itself, on an employer's second board.
+function Get-DayforceSession { param($Namespace) $null = $Namespace; return @{ Headers = @{}; Session = $null } }
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Test stand-in for the collector''s own Write-Log; it drops the lines.')]
+    param([string]$Message, [string]$Level = 'INFO') $null = $Message, $Level }
+function Invoke-Json { param($Uri, $Method, $Body, $Headers, $WebSession, $Label)
+    $null = $Uri, $Method, $Headers, $WebSession, $Label
+    if ($Body.paginationStart -gt 0) { return [pscustomobject]@{ maxCount = 2; jobPostings = @() } }
+    return [pscustomobject]@{ maxCount = 2; jobPostings = @(
+        [pscustomobject]@{ jobPostingId = 9201; jobReqId = 4410; jobBoardId = 4; jobTitle = 'Store Lead' }
+        [pscustomobject]@{ jobPostingId = 9202; jobReqId = 4410; jobBoardId = 4; jobTitle = 'IT Technician' }) }
+}
+$script:Throttle = 0
+$dfRead = @(Get-DayforceJobs @{ Provider = 'Dayforce'; Company = 'Example'; Namespace = 'example'; Board = 'SECOND' })
+Check 'df reader: both postings under one number' (($dfRead | ForEach-Object { "$($_.ReqId)/$($_.PostingId)" }) -join ' ') '4410/9201 4410/9202'
+Check 'df reader: detail under its own board number' $dfRead[1].DetailPath 'https://jobs.dayforcehcm.com/api/geo/example/jobposting/example/en-US/4/9202'
+Remove-Item Function:\Get-DayforceSession, Function:\Write-Log, Function:\Invoke-Json
 
 # ---- REMOTE STATED IN THE TITLE, added 2026-09-21 ------------------------
 # An employer filing a fully remote req against its out-of-state head office.
@@ -871,6 +890,48 @@ Check 'seen: after that, old keys no longer count for this employer' (Test-SeenP
 Check 'seen: but still do for one not read yet'    (Test-SeenPosting $ssB $ssOld @{}) $true
 Check 'seen: a provider with its own numbers is unchanged' (Test-SeenPosting (New-Posting -Source 'Greenhouse' -Company 'x' -Title 'Clerk' -Location '' -Url '' -ReqId '7') $ssOld @{}) $true
 Check 'applied: Source|ReqId still matches with an employer in the key' (Test-AppliedPosting $ssA (Read-AppliedList 'ADP|X-1001')) $true
+
+# 1.23.3: Dayforce employers list several postings under one requisition number.
+$dkOf = { param($id, $req, $title = 'Clerk', $scope = 'example')
+    $p = New-Posting -Source 'Dayforce' -Company 'Example' -Title $title -Location 'Harborview, WM' -Url "https://x.example.com/$id" -ReqId $req |
+        Add-Member -NotePropertyName PostingId -NotePropertyValue $id -PassThru
+    $p.Scope = $scope; $p.Key = Get-PostingKey $p; $p }
+$dkA = & $dkOf '9001' '4402'; $dkB = & $dkOf '9002' '4402' 'Network Engineer'; $dkC = & $dkOf '9003' '4403'
+Check 'dayforce key: the posting id, marked as one'  $dkA.Key 'Dayforce|example|id9001'
+Check 'dayforce key: the number stays in ReqId'      $dkA.ReqId '4402'
+Check 'dayforce key: other providers keep the number' (Get-PostingKey $ssA) 'ADP|clinic|X-1001'
+Check 'dayforce key: no employer, no change'         (Get-PostingKey (New-Posting -Source 'Greenhouse' -Company 'x' -Title 'Clerk' -Location '' -Url '' -ReqId '7')) 'Greenhouse|7'
+$dkSeen = @{}
+$null = Add-SeenPosting @($dkA) $dkSeen @{} '2026-01-05-0900'
+Check 'dayforce key: second posting under a seen number is new' ('{0}|{1}' -f (Test-SeenPosting $dkA $dkSeen @{}), (Test-SeenPosting $dkB $dkSeen @{})) 'True|False'
+Check 'dayforce key: a posting id equal to an old number is new' (Test-SeenPosting (& $dkOf '4402' '77') (@{ 'Dayforce|example|4402' = 'x'; '_scope|Dayforce|example' = 'x' }) @{}) $false
+Check 'dayforce key: neither mark is counted'        (Get-SeenCount $dkSeen) 1
+# State from 1.23.1 names the employer; older state doesn't. Both carry over once.
+$dk1 = @{ 'Dayforce|example|4403' = '2025-12-20-0900'; '_scope|Dayforce|example' = '2025-12-20-0900' }
+$dk0 = @{ 'Dayforce|4403' = '2025-12-01-0900' }
+foreach ($c in @(@($dk1, '1.23.1', '2025-12-20-0900'), @($dk0, 'older', '2025-12-01-0900'))) {
+    Check "dayforce key: $($c[1]) state still counts"  (Test-SeenPosting $dkC $c[0] @{}) $true
+    $null = Add-SeenPosting @($dkC) $c[0] @{} '2026-01-05-0900'
+    Check "dayforce key: $($c[1]) state keeps its date" $c[0]['Dayforce|example|id9003'] $c[2]
+    Check "dayforce key: $($c[1]) state counts only once" (Test-SeenPosting (& $dkOf '9009' '4403') $c[0] @{}) $false
+}
+$dkShared = Get-SharedNumber @($dkA, $dkB, $dkC)
+Check 'dayforce key: a number two postings use decides nothing' ('{0}|{1}|{2}' -f (Test-SeenPosting $dkA @{ 'Dayforce|example|4402' = 'x' } $dkShared), (Test-SeenPosting $dkB @{ 'Dayforce|4402' = 'x' } $dkShared), (Test-SeenPosting $dkC @{ 'Dayforce|example|4403' = 'x' } $dkShared)) 'False|False|True'
+# An employer that reposts a job every week keeps each copy listed: one is enough.
+$dkWeek = foreach ($n in 1..3) { $p = & $dkOf "950$n" '4410'; $p.Posted = "2026-01-0$n"; $p }
+$dkOther = @((& $dkOf '9510' '4410' 'Network Engineer'), (& $dkOf '9511' '4411'), (& $dkOf '9512' '4410' 'Clerk' 'second'))
+$dkAll = @($dkWeek) + $dkOther
+Check 'dayforce copies: two of three screened out'   (Add-RepeatScreen $dkAll $dkAll) 2
+Check 'dayforce copies: the newest stays, and so do other titles, numbers and employers' (($dkAll | Where-Object { $_.Screen -ne 'out' } | ForEach-Object PostingId) -join ' ') '9503 9510 9511 9512'
+$dkNext = & $dkOf '9504' '4410'
+Check 'dayforce copies: next week''s copy of a seen one is out' ('{0}|{1}' -f (Add-RepeatScreen (@($dkWeek) + $dkNext) @($dkNext)), $dkNext.Screen) '1|out'
+$dkBack = & $dkOf '9505' '4410'
+Check 'dayforce copies: new again once the old ones are gone' ('{0}|{1}' -f (Add-RepeatScreen @($dkBack) @($dkBack)), $dkBack.Screen) '0|'
+$dkTwin = @((& $dkOf '9520' '4420'), (& $dkOf '9520' '4420'))
+Check 'dayforce copies: one posting on two boards is shown once' (Add-RepeatScreen $dkTwin $dkTwin) 1
+$gh = 1..2 | ForEach-Object { New-Posting -Source 'Greenhouse' -Company 'x' -Title 'Clerk' -Location '' -Url '' -ReqId '7' }
+Check 'copies: other providers are left alone'       (Add-RepeatScreen $gh $gh) 0
+Check 'dayforce key: one posting on two boards is not shared' (Get-SharedNumber @($dkA, (& $dkOf '9001' '4402'))).Count 0
 
 Write-Host "`n-- DEGREE SCREEN: drop / check / off for a degree with no equivalency clause (added 2026-11-23) --"
 # Every case but the two profile ones passes -Mode, so the result does not depend on the profile under test.
