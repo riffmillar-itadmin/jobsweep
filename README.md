@@ -431,6 +431,14 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.4** (2026-12-26): ADP MyJobs employers are read in full.
+  - One posting with a city and no state stopped the whole employer, so none of its
+    postings were read. The run logged it as a failed source.
+  - Reading stopped at 600 postings. It now asks for 100 at a time, up to 10,000.
+  - A posting outside the United States names its country, so your location rules see it.
+  - A posting with several places is kept for you to judge, as for other providers.
+    One place too far away used to screen out the whole posting.
+  - 6 new regression cases (1402).
 - **1.23.3** (2026-12-26): Dayforce postings that share a requisition number no longer
   hide each other.
   - Some employers list many postings under one requisition number. The sweep remembered
