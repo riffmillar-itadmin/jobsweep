@@ -2022,6 +2022,15 @@ $script:fbReply = [pscustomobject]@{ ok = $false; error = 'Document not found' }
 Check 'Lever: an error object is not a posting'        (& $fbTry { Get-LeverJobs $fbLv }) 'the API answered with no jobs list'
 $script:fbCalls = @(); $script:fbReply = [pscustomobject]@{ jobs = @() }
 Check 'fallback: an empty list that answered is believed' ('{0}|{1}' -f @(Get-GreenhouseJobs $fbGh).Count, $script:fbCalls.Count) '0|0'
+$script:fbReply = [pscustomobject]@{ jobs = @(
+    [pscustomobject]@{ id = 201; title = 'Systems Administrator'; updated_at = '2026-11-09T10:00:00-05:00'; first_published = '2026-06-03T09:00:00-04:00'
+        content = '&lt;p&gt;Run the &lt;strong&gt;servers&lt;/strong&gt; &amp;amp; racks.&lt;/p&gt;&lt;p&gt;A valid &lt;b&gt;driver&#39;s&lt;/b&gt; license is required.&lt;/p&gt;' }
+    [pscustomobject]@{ id = 202; title = 'IT Analyst'; updated_at = '2026-11-09T10:00:00-05:00'; first_published = $null; content = '' }) }
+$b = @(Get-GreenhouseJobs $fbGh)
+Check 'Greenhouse list: first published, not last edited' $b[0].Posted '2026-06-03'
+Check 'Greenhouse list: last edit when no first date' $b[1].Posted '2026-11-09'
+Check 'Greenhouse list: text without tags' ($b[0].Content -replace '\s+', ' ') "Run the servers & racks. A valid driver's license is required."
+Check 'Greenhouse list: a phrase split by a tag is read' $b[0].NeedsLicence $true
 Remove-Item Function:\Invoke-Json, Function:\Write-Log, Function:\Invoke-WebRequest, Function:\Invoke-WithRetry
 
 # ---- JOBVITE, added 1.19.0 ---------------------------------------------------

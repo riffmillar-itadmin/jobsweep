@@ -278,6 +278,8 @@
     employer's public job page is read instead and a warning says so.
     1.24.1 (2026-12-27): pay with USD after the first figure ("$71,500 USD to $93,500 USD")
     is found.
+    1.24.2 (2026-12-27): Greenhouse postings show the date they were first published, not the
+    last edit, and their text is plain text instead of HTML.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -310,7 +312,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.24.1'
+$JobSweepVersion = '1.24.2'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1955,10 +1957,14 @@ function Read-GreenhouseList {
         if ($l) { $loc = [string](Get-JsonValue $l 'name') }
         $body = ''
         $c = Get-JsonValue $j 'content'
-        if ($c) { $body = Convert-HtmlToText $c }
+        # The API sends its HTML escaped (&lt;p&gt;), so it is decoded before the tags come off.
+        if ($c) { $body = Convert-HtmlToText ([System.Net.WebUtility]::HtmlDecode([string]$c)) }
+        # updated_at moves with every edit, so an old posting would look new.
+        $date = Get-JsonValue $j 'first_published'
+        if (-not $date) { $date = Get-JsonValue $j 'updated_at' }
         $out += New-Posting -Source 'Greenhouse' -Company $Src.Company -Title $title `
                     -Location $loc -Url (Get-JsonValue $j 'absolute_url') -ReqId (Get-JsonValue $j 'id') `
-                    -Posted (ConvertTo-PostedDate (Get-JsonValue $j 'updated_at')) -Content $body
+                    -Posted (ConvertTo-PostedDate $date) -Content $body
     }
     if ($noTitle -gt 0) { Write-Log "   Greenhouse $($Src.Company): skipped $noTitle row(s) with no title" 'WARN' }
     return $out
