@@ -4,7 +4,8 @@
 
 JobSweep keeps everything personal out of the repository: your geography, your
 employer list and your output folder live in a private, gitignored profile
-(`JobSweep.local.psd1`). Report anything that could defeat that, for example:
+(`JobSweep.local.psd1`), beside the scripts or, for the module, in
+`Documents\JobSweep`. Report anything that could defeat that, for example:
 
 - a code path that writes, logs or sends a local file path or profile contents
   somewhere it shouldn't;

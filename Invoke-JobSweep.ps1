@@ -32,7 +32,8 @@
 
 .PARAMETER OutputRoot
     Folder to write Sweeps\ into. Overrides OutputRoot in your local profile; with
-    neither set, Sweeps\ goes beside this script.
+    neither set, Sweeps\ goes beside this script, or in Documents\JobSweep when
+    JobSweep is installed as a module.
 
 .PARAMETER Source
     Run only one provider: Greenhouse, Lever, Workday, Microsoft, ADP, iCIMS,
@@ -46,10 +47,18 @@
     Skip per-posting description fetches. Much faster, but degree and driver's-licence
     screening cannot run, so everything lands in candidates for manual reading.
 
+.PARAMETER ProfilePath
+    Profile files to use instead of your own, applied in order. Defaults to
+    JobSweep.targeting.psd1 plus JobSweep.local.psd1 beside this script, or in
+    Documents\JobSweep when JobSweep is installed as a module.
+
 .PARAMETER MaxAttempts
     Attempts per HTTP request before giving up. Retries cover HTTP 429, 408 and 5xx
     plus bare network faults, with exponential backoff that honours Retry-After.
     Default 5.
+
+.PARAMETER WorkdayMaxPostings
+    The most postings to read from one Workday employer. Default 2000.
 
 .PARAMETER LogRetentionDays
     Age at which old log files are deleted from Sweeps\logs. Default 30.
@@ -280,6 +289,9 @@
     is found.
     1.24.2 (2026-12-27): Greenhouse postings show the date they were first published, not the
     last edit, and their text is plain text instead of HTML.
+    2.0.0 (2026-12-27): JobSweep is also a module on the PowerShell Gallery, with your
+    profile and sweeps in Documents\JobSweep. Initialize-JobSweep sets up a first profile.
+    A profile that leaves out an optional list no longer stops the run partway.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -288,7 +300,7 @@
 [CmdletBinding()]
 param(
     # Resolved after the profiles load: this parameter, else OutputRoot in a
-    # profile, else the folder this script lives in.
+    # profile, else the folder this script lives in (Documents\JobSweep for the module).
     [string] $OutputRoot,
     [ValidateSet('Greenhouse','Lever','Workday','Microsoft','ADP','iCIMS','UltiPro','Dayforce','Rippling','Paylocity','ApplicantPro','SmartRecruiters','Ashby','Jobvite','SuccessFactors','Oracle','Eightfold','Taleo')]
     [string] $Source,
@@ -300,7 +312,7 @@ param(
 
     # One or more .psd1 profile files overlaid onto the built-in defaults,
     # applied in order. Defaults to JobSweep.targeting.psd1 plus
-    # JobSweep.local.psd1 sitting beside this script.
+    # JobSweep.local.psd1 beside this script (in Documents\JobSweep for the module).
     [string[]] $ProfilePath
 )
 
@@ -312,7 +324,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.24.2'
+$JobSweepVersion = '2.0.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -460,6 +472,16 @@ $Config = @{
     RegionCheck       = @()
     RegionCheckNote   = ''
 
+    # ---- OPTIONAL SCREENS, added 2026-12-27 (2.0.0) ----
+    #
+    # A profile that left one of these out passed the startup check and then
+    # stopped the run at the first posting, after reading every board. Empty
+    # means that screen is off.
+    TitleProtect      = @()
+    LocationExclude   = @()
+    CommuteExclude    = @()
+    RemoteBlock       = @()
+
 }
 
 function Merge-JobSweepProfile {
@@ -510,7 +532,7 @@ function Merge-JobSweepProfile {
         $unknown = @($data.Keys | Where-Object { $_ -notin $validKeys })
         if ($unknown.Count -gt 0) {
             throw ("Profile '{0}' has unrecognised key(s): {1}.`n  Valid keys: {2}" -f `
-                   $path, ($unknown -join ', '), (($validKeys | Sort-Object) -join ', '))
+                   $path, ($unknown -join ', '), (($validKeys | Sort-Object -Unique) -join ', '))
         }
 
         foreach ($k in $data.Keys) { $merged[$k] = $data[$k] }
@@ -536,6 +558,42 @@ function Merge-JobSweepProfile {
     }
 
     $merged
+}
+
+function Get-JobSweepHome {
+    <# The folder that holds your profile and your sweeps. In a clone or a download
+       it is the scripts' own folder. Installed as a module, the scripts sit in a
+       folder that each update replaces, so it is Documents\JobSweep instead, or the
+       folder named in the JOBSWEEP_HOME environment variable. The module manifest
+       beside the scripts is what tells the two apart. #>
+    param([Parameter(Mandatory)][string]$ScriptRoot)
+    if (-not (Test-Path -LiteralPath (Join-Path $ScriptRoot 'JobSweep.psd1') -PathType Leaf)) { return $ScriptRoot }
+    if ($env:JOBSWEEP_HOME) {
+        if (-not [IO.Path]::IsPathRooted($env:JOBSWEEP_HOME)) { throw "JOBSWEEP_HOME must be a full path, not '$($env:JOBSWEEP_HOME)'." }
+        return $env:JOBSWEEP_HOME
+    }
+    $documents = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $documents) { throw 'This account has no Documents folder. Set the JOBSWEEP_HOME environment variable to the folder JobSweep should use.' }
+    return (Join-Path $documents 'JobSweep')
+}
+
+function Get-JobSweepProfilePath {
+    <# The title rules and the local profile to use when -ProfilePath isn't given.
+       Your own copy of the title rules wins over the ones that ship. With
+       -AllowExample a missing local profile falls back to the shipped example. #>
+    param(
+        [Parameter(Mandatory)][string] $ScriptRoot,
+        [Parameter(Mandatory)][string] $HomePath,
+        [switch] $AllowExample
+    )
+    $titles = Join-Path $HomePath 'JobSweep.targeting.psd1'
+    if (-not (Test-Path -LiteralPath $titles)) { $titles = Join-Path $ScriptRoot 'JobSweep.targeting.psd1' }
+    $local = Join-Path $HomePath 'JobSweep.local.psd1'
+    if (-not (Test-Path -LiteralPath $local)) {
+        if (-not $AllowExample) { throw "There is no profile yet: $local. Run Initialize-JobSweep to create it, then fill it in." }
+        $local = Join-Path $ScriptRoot 'JobSweep.local.example.psd1'
+    }
+    return @($titles, $local)
 }
 
 # ============================================================================
@@ -570,9 +628,11 @@ function Write-Log {
 
 function Open-FallbackLog {
     <# Before the output root is known there is no Sweeps\logs, so a run that dies
-       at startup logs beside the script instead. There is still a record of why. #>
-    param([string] $Stamp)
-    $fallbackDir = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'logs' } else { Join-Path $env:TEMP 'JobSweep-logs' }
+       at startup logs beside your profile instead, or in the temp folder when that
+       folder isn't there. There is still a record of why. #>
+    param([string] $Stamp, [string] $Folder)
+    $fallbackDir = if ($Folder -and (Test-Path -LiteralPath $Folder -PathType Container)) { Join-Path $Folder 'logs' }
+                   else { Join-Path ([IO.Path]::GetTempPath()) 'JobSweep-logs' }
     try {
         if (-not (Test-Path $fallbackDir)) { New-Item -ItemType Directory -Path $fallbackDir -Force | Out-Null }
         $script:LogFile = Join-Path $fallbackDir ("sweep-{0}.log" -f $Stamp)
@@ -586,34 +646,30 @@ function Complete-RunEarly {
 
 $logStamp = Get-Date -Format 'yyyy-MM-dd-HHmmss'
 
-# Profiles live beside this script unless -ProfilePath says otherwise.
-if (-not $ProfilePath) {
-    $here = Split-Path -Parent $PSCommandPath
-    $ProfilePath = @(
-        (Join-Path $here 'JobSweep.targeting.psd1')
-        (Join-Path $here 'JobSweep.local.psd1')
-    )
-}
-
+# Profiles live beside this script, or in Documents\JobSweep for the module,
+# unless -ProfilePath says otherwise.
+$sweepHome = $null
 try {
+    $sweepHome = Get-JobSweepHome $PSScriptRoot
+    if (-not $ProfilePath) { $ProfilePath = @(Get-JobSweepProfilePath -ScriptRoot $PSScriptRoot -HomePath $sweepHome) }
     $Config = Merge-JobSweepProfile -Defaults $Config -ProfilePath $ProfilePath
 
     # Where you keep your sweeps is personal, so it lives in the LOCAL profile, not
     # here. A .psd1 cannot read $env:, so %VAR% references in the profile value are
-    # expanded. With neither set, output lands beside the script, where Sweeps\ is
-    # gitignored.
+    # expanded. With neither set, output lands beside the profile. In a clone that is
+    # this folder, where Sweeps\ is gitignored.
     if (-not $PSBoundParameters.ContainsKey('OutputRoot')) {
         $OutputRoot = if ($Config.ContainsKey('OutputRoot') -and $Config.OutputRoot) {
             [Environment]::ExpandEnvironmentVariables([string]$Config.OutputRoot)
         } else {
-            Split-Path -Parent $PSCommandPath
+            $sweepHome
         }
     }
 } catch {
-    Open-FallbackLog $logStamp
+    Open-FallbackLog $logStamp $sweepHome
     Write-Log ('=' * 62)
     Write-Log "Profile failed to load: $($_.Exception.Message)" 'ERROR'
-    Write-Log "Profiles: $($ProfilePath -join ', ')" 'ERROR'
+    if ($ProfilePath) { Write-Log "Profiles: $($ProfilePath -join ', ')" 'ERROR' }
     Complete-RunEarly
     exit 2
 }
@@ -5381,7 +5437,7 @@ $rootOk   = $false
 try { $rootOk = Test-Path -LiteralPath $OutputRoot -PathType Container } catch { Write-Verbose "output root not testable, treated as missing: $($_.Exception.Message)" }
 
 if (-not $rootOk) {
-    Open-FallbackLog $logStamp
+    Open-FallbackLog $logStamp $sweepHome
     Write-Log ('=' * 62)
     Write-Log "OutputRoot does not exist or is not a folder: $OutputRoot" 'ERROR'
     Write-Log "Current directory is $((Get-Location).Path) -- note the script does not use it." 'ERROR'

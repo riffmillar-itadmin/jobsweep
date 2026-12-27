@@ -37,7 +37,8 @@
 .PARAMETER ProfilePath
     Profiles merged for the Discovery block and the already-in-profile check.
     Defaults to JobSweep.targeting.psd1 plus JobSweep.local.psd1 beside the sweep
-    script, or the shipped example when there is no local profile.
+    script (in Documents\JobSweep for the module), or the shipped example when
+    there is no local profile.
 
 .PARAMETER Dataset
     Run only these datasets: IRS, NCUA, FDIC, Local. Defaults to
@@ -458,17 +459,14 @@ if ($cfg.Count -eq 0 -or $ver.Count -eq 0) { throw "Could not read the defaults 
 $pieces += $ver[0].Extent.Text
 $pieces += $cfg[0].Extent.Text
 $pieces += @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                             $n.Name -eq 'Merge-JobSweepProfile' }, $true) | ForEach-Object { $_.Extent.Text })
+                             $n.Name -in @('Merge-JobSweepProfile', 'Get-JobSweepHome', 'Get-JobSweepProfilePath') }, $true) | ForEach-Object { $_.Extent.Text })
 . ([scriptblock]::Create($pieces -join "`n`n"))
 $script:DiscoveryAgent = "JobSweep/$JobSweepVersion employer discovery (+https://github.com/riffmillar-itadmin/jobsweep)"
 $script:DiscoveryThrottleMs = [Math]::Max(0, $ThrottleMs)
 
-if (-not $ProfilePath) {
-    $dir = Split-Path -Parent $SweepScript
-    $local = Join-Path $dir 'JobSweep.local.psd1'
-    if (-not (Test-Path -LiteralPath $local)) { $local = Join-Path $dir 'JobSweep.local.example.psd1' }
-    $ProfilePath = @((Join-Path $dir 'JobSweep.targeting.psd1'), $local)
-}
+$sweepRoot = Split-Path -Parent $SweepScript
+$sweepHome = Get-JobSweepHome $sweepRoot
+if (-not $ProfilePath) { $ProfilePath = @(Get-JobSweepProfilePath -ScriptRoot $sweepRoot -HomePath $sweepHome -AllowExample) }
 $Config = Merge-JobSweepProfile -Defaults $Config -ProfilePath $ProfilePath
 $set = Get-DiscoverySetting $Config
 foreach ($k in @('NameExclude', 'IndustryExclude')) {
@@ -479,7 +477,7 @@ foreach ($k in @('NameExclude', 'IndustryExclude')) {
 if (-not $OutputRoot) {
     $OutputRoot = if ($Config.ContainsKey('OutputRoot') -and $Config.OutputRoot) {
         [Environment]::ExpandEnvironmentVariables([string]$Config.OutputRoot)
-    } else { Split-Path -Parent $SweepScript }
+    } else { $sweepHome }
 }
 if (-not $OutFile) {
     $sweepDir = Join-Path $OutputRoot 'Sweeps'

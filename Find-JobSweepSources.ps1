@@ -54,8 +54,9 @@
 
 .PARAMETER ProfilePath
     Profiles merged for the title screen and the already-have check. Defaults to
-    JobSweep.targeting.psd1 plus JobSweep.local.psd1 beside the sweep script, or
-    the shipped example when there is no local profile.
+    JobSweep.targeting.psd1 plus JobSweep.local.psd1 beside the sweep script (in
+    Documents\JobSweep for the module), or the shipped example when there is no
+    local profile.
 
 .PARAMETER NoProbe
     Read URLs and print entries without any network call. Name-only entries are
@@ -892,7 +893,7 @@ if ($cfg.Count -eq 0 -or $ver.Count -eq 0) { throw "Could not read the defaults 
 $pieces += $ver[0].Extent.Text
 $pieces += $cfg[0].Extent.Text
 $pieces += @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                             $n.Name -in @('Merge-JobSweepProfile', 'Test-TitleMatch', 'Get-JsonValue', 'Convert-HtmlToText',
+                             $n.Name -in @('Merge-JobSweepProfile', 'Get-JobSweepHome', 'Get-JobSweepProfilePath', 'Test-TitleMatch', 'Get-JsonValue', 'Convert-HtmlToText',
                                           'New-TaleoSearch', 'Get-TaleoField', 'Get-TaleoName', 'ConvertFrom-TaleoHistory',
                                           'ConvertFrom-TaleoRow', 'ConvertFrom-TaleoList', 'ConvertTo-TaleoPlace', 'ConvertTo-TaleoDate') }, $true) | ForEach-Object { $_.Extent.Text })
 . ([scriptblock]::Create($pieces -join "`n`n"))
@@ -911,12 +912,9 @@ if (Test-Path -LiteralPath $empScript) {
     . ([scriptblock]::Create((@($eFns | ForEach-Object { $_.Extent.Text }) -join "`n`n")))
 } elseif ($EmployerCsv) { throw "Find-JobSweepEmployers.ps1 not found beside the scout: $empScript" }
 
-if (-not $ProfilePath) {
-    $dir = Split-Path -Parent $SweepScript
-    $local = Join-Path $dir 'JobSweep.local.psd1'
-    if (-not (Test-Path -LiteralPath $local)) { $local = Join-Path $dir 'JobSweep.local.example.psd1' }
-    $ProfilePath = @((Join-Path $dir 'JobSweep.targeting.psd1'), $local)
-}
+$sweepRoot = Split-Path -Parent $SweepScript
+$sweepHome = Get-JobSweepHome $sweepRoot
+if (-not $ProfilePath) { $ProfilePath = @(Get-JobSweepProfilePath -ScriptRoot $sweepRoot -HomePath $sweepHome -AllowExample) }
 $Config = Merge-JobSweepProfile -Defaults $Config -ProfilePath $ProfilePath
 $have = @{}
 foreach ($s in @($Config.Sources)) { $have[(Get-SourceKey $s)] = [string]$s.Company }

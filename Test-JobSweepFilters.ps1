@@ -625,6 +625,15 @@ Check 'plain title unaffected'   (Test-LocationMatch 'Palo Alto, CA' 'Systems Ad
 # LocationExclude still wins over a remote title.
 Check 'India beats remote title' (Test-LocationMatch 'Bengaluru, India' 'Endpoint Engineer - Remote').Ok  $false
 Check 'UK beats remote title'    (Test-LocationMatch 'London, UK' 'Systems Engineer (Remote)').Ok         $false
+# A profile may leave out the optional lists, added 2.0.0. It used to pass the
+# startup check and stop the run at the first posting.
+$bareResult = & {
+    . ([scriptblock]::Create($assign[0].Extent.Text))
+    foreach ($k in 'TitleInclude', 'TitleExclude', 'LocationInclude') { $Config[$k] = @('harborview') }
+    '{0}|{1}|{2}|{3}' -f (Test-LocationMatch 'Harborview, WM').Ok, (Test-LocationMatch 'Palo Alto, CA').Ok,
+        (Test-TitleMatch 'Night Baker').Ok, (Test-RemoteFlags 'Work from anywhere in the country.').Block
+}
+Check 'optional lists left out of a profile' $bareResult 'True|False|False|'
 # No title supplied -- every existing call path must behave exactly as before.
 CheckGeo 'no title, Harborview KEPT'   (Test-LocationMatch 'Harborview, WM').Ok                                    $true
 Check 'no title, PaloAlto DROPS' (Test-LocationMatch 'Palo Alto, CA').Ok                                  $false

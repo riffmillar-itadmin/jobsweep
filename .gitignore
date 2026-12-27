@@ -31,6 +31,9 @@ _applied.txt
 *.csv
 candidates.json
 
+# ---- module build (tools/Build-Module.ps1) ----
+out/
+
 # ---- editor and OS scratch ----
 *.bak
 *.bak-*

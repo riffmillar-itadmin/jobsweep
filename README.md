@@ -40,13 +40,16 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1363 cases, no network. |
+| `Initialize-JobSweep.ps1` | ✅ | First-time setup. Creates your profile from the example and never changes a file that is already there. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1457 cases, no network. |
+| `Test-JobSweepModule.ps1` | ✅ | Builds the Gallery module, then installs and runs it against a fake employer. No network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
 | `CLAUDE.md` | ✅ | Rules for Claude Code sessions in this repo. Personal ones go in a gitignored `CLAUDE.local.md`. |
 | `prompts/build-tracking-board.md` | ✅ | A Claude prompt that turns your sweeps and your criteria into a job tracking board. |
 | `docs/example-board.html` | ✅ | An example tracking board for a fictional job seeker in Westmark. Open it in a browser. Every name and figure is invented. |
+| `tools/Build-Module.ps1` | ✅ | Builds the module for the PowerShell Gallery. See [The Gallery module](#the-gallery-module). |
 | `docs/images/` | ✅ | Screenshots of the example board, used in this README. |
 
 `JobSweep.local.psd1` is the file that must never be published. It is first in
@@ -56,20 +59,61 @@ not merely present-and-ignored.
 
 ## Getting started
 
+JobSweep runs on Windows PowerShell 5.1 and PowerShell 7, needs no administrator
+rights, and stores no sign-in or password.
+
+### From the PowerShell Gallery
+
 ```powershell
-git clone git@github.com:<you>/jobsweep.git
+Install-Module JobSweep -Scope CurrentUser
+
+# 1. Create your profile in Documents\JobSweep.
+Initialize-JobSweep
+
+# 2. Fill it in: see "What to fill in" below.
+notepad "$([Environment]::GetFolderPath('MyDocuments'))\JobSweep\JobSweep.local.psd1"
+
+# 3. Try one provider without saving anything, then run the full sweep.
+Invoke-JobSweep -Source Greenhouse -DryRun
+Invoke-JobSweep
+```
+
+| Command | In a clone |
+|---|---|
+| `Initialize-JobSweep` | `Initialize-JobSweep.ps1` |
+| `Invoke-JobSweep` | `Invoke-JobSweep.ps1` |
+| `Find-JobSweepSource` | `Find-JobSweepSources.ps1` |
+| `Find-JobSweepEmployer` | `Find-JobSweepEmployers.ps1` |
+
+The commands take the same parameters as the scripts, and `Get-Help` works on
+each. The rest of this page names the scripts; use whichever you installed.
+
+Your profile and your sweeps live in `Documents\JobSweep`, never in the module's
+own folder, so `Update-Module JobSweep` doesn't touch them. To use another
+folder, set the `JOBSWEEP_HOME` environment variable to its full path.
+
+If Windows PowerShell says that running scripts is disabled, use PowerShell 7
+or allow scripts for your own account with
+`Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`.
+
+To run it from Task Scheduler with the [exit code](#exit-codes) reported, start
+`pwsh` (or `powershell.exe`) with these arguments:
+
+```text
+-NoProfile -Command "Invoke-JobSweep; exit $LASTEXITCODE"
+```
+
+### From GitHub
+
+```powershell
+git clone https://github.com/riffmillar-itadmin/jobsweep.git
 cd jobsweep
 
 # 1. The suite runs green immediately, against the shipped example geography.
 .\Test-JobSweepFilters.ps1
 
-# 2. Make your own geography and employer list.
-Copy-Item JobSweep.local.example.psd1 JobSweep.local.psd1
-#    ...edit it: LocationInclude, CommuteExclude, real ATS tokens in Sources,
-#    ClearanceScreen (will you take a job that needs a clearance you don't
-#    hold?), DegreeScreen (will you apply where a degree is required with no
-#    equivalency clause?), PayFloor and TravelMax (your pay and travel limits),
-#    and optionally OutputRoot.
+# 2. Create your profile beside the scripts, then fill it in.
+.\Initialize-JobSweep.ps1
 
 # 3. Point the suite at your profile to see what your own rules do. Checks that
 #    name the example's fictional towns are skipped and counted; assert your own
@@ -80,15 +124,44 @@ Copy-Item JobSweep.local.example.psd1 JobSweep.local.psd1
 .\Invoke-JobSweep.ps1
 ```
 
-The collector defaults to the two real profile files beside it and **throws if
+### What to fill in
+
+`JobSweep.local.psd1` starts as a copy of the example, so replace every place and
+employer in it:
+
+- `LocationInclude` and `CommuteExclude`: where you will and won't work.
+- `Sources`: the employers to read, with their real board names.
+- `ClearanceScreen`: will you take a job that needs a clearance you don't hold?
+- `DegreeScreen`: will you apply where a degree is required with no equivalency
+  clause?
+- `PayFloor` and `TravelMax`: your pay and travel limits.
+- `OutputRoot`, if your sweeps should go to another folder.
+
+The title rules that ship look for IT operations, endpoint and identity jobs. For
+another kind of job, `Initialize-JobSweep -IncludeTitleRules` puts a copy beside
+your profile to edit. Without one, JobSweep uses the shipped rules and you get
+improvements to them with each update.
+
+### Where files are read and written
+
+The collector defaults to the title rules and your local profile and **stops if
 either is missing**, by design — a profile that fails to load leaves the title
 list empty, matches nothing, and reports a normal-looking quiet day.
 
 Output goes to `<OutputRoot>\Sweeps`. `OutputRoot` is, in order of precedence,
 the `-OutputRoot` parameter, the `OutputRoot` key in your local profile
-(`%USERPROFILE%`-style variables are expanded), or the folder the script lives
-in, where `Sweeps\` is gitignored. Whichever applies must already exist: the
+(`%USERPROFILE%`-style variables are expanded), or the folder your profile is
+in: `Documents\JobSweep` for the module, or the clone, where `Sweeps\` is
+gitignored. Whichever applies must already exist: the
 run stops rather than create a folder somewhere nobody looks.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Clean run. |
+| 1 | Finished, with a warning or an employer that couldn't be read. The log says which. |
+| 2 | Stopped before finishing. The log says why. |
 
 ## How screening works
 
@@ -166,16 +239,15 @@ application is a judgement call. [`prompts/build-tracking-board.md`](prompts/bui
 is a prompt for Claude that makes that call against **your** criteria and turns
 the result into a board you track applications on.
 
-```powershell
-# Work on a copy: your criteria are personal, and *.local.md is gitignored.
-Copy-Item prompts\build-tracking-board.md prompts\build-tracking-board.local.md
-```
+`Initialize-JobSweep` puts a copy for you to fill in beside your profile, named
+`build-tracking-board.local.md`. Your criteria are personal, and in a clone
+`*.local.md` is gitignored.
 
 1. In the copy, fill in **Part 1**: must-haves, nice-to-haves, deal-breakers,
    minimum pay, and how hours convert to a yearly figure.
 2. Give the copy and your sweep results to Claude:
-   - **Claude Code**: run it from this folder, or say where your `Sweeps\`
-     folder is.
+   - **Claude Code**: run it from the folder that holds `Sweeps\`, or say where
+     that folder is.
    - **claude.ai or the Claude app**: attach the copy and the
      `sweep-*-candidates.json` files you want on the board.
 3. Claude asks where the board should live: a **local HTML file** you open from
@@ -192,12 +264,13 @@ and an Ended track (Passed / Rejected / Closed); pay converted to a yearly
 figure for sorting; sorts, filters and notes; and card edits that stay locked
 until you choose to change them.
 
-![The example board: stage counts, how the board is screened, the filter bar and the first card](docs/images/example-board.png)
+![The example board: a coloured tile with a count for each stage, the search box and Filters button, and the first card](docs/images/example-board.png)
 
-Each card shows the posting's arrangement, pay, degree requirement and commute,
-then its score with the reasons behind it, the stage buttons, and your notes:
+Click a stage tile to see only that stage. Each card shows the pay, arrangement,
+degree requirement and commute, then its score with the reasons behind it, the
+stage buttons, and your notes:
 
-![One card with its score reasons open: six of seven nice-to-haves met, a quote from the posting, and the stage set to Interviewing](docs/images/example-board-card.png)
+![One card opened: score 94, six of seven nice-to-haves met, a quote from the posting, the stage set to Interviewing, and a note](docs/images/example-board-card.png)
 
 These screenshots are of [`docs/example-board.html`](docs/example-board.html),
 a board for J. Seeker, a fictional job seeker in the fictional state of
@@ -383,7 +456,7 @@ summary still prints.
 
 ```text
 ########################################################################
-##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2726  Fail 0  Skip 0
+##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2914  Fail 0  Skip 0
 ########################################################################
 Target:  .\Invoke-JobSweep.ps1
 Run:     2026-11-19 09:15
@@ -391,15 +464,22 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1363    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1363    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1457    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1457    0       0 PASS
 
 ########################################################################
-##  RESULT: PASS  (Pass 2726  Fail 0  Skip 0)
+##  RESULT: PASS  (Pass 2914  Fail 0  Skip 0)
 ########################################################################
 ```
 
-GitHub Actions runs the same `-BothEditions` check on every push to `main`
+The module has its own test, which needs no network either. It never touches your
+own profile or sweeps:
+
+```powershell
+.\Test-JobSweepModule.ps1 -BothEditions
+```
+
+GitHub Actions runs both `-BothEditions` checks on every push to `main`
 and every pull request ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)),
 on a Windows runner that has both editions. It can also be started by hand
 from the repository's **Actions** tab.
@@ -419,9 +499,22 @@ each rule that is switched off; the few deliberate exceptions are marked on the
 function itself. CI runs the same script on both editions in a separate job,
 alongside the tests, and shows each finding as an annotation on its line.
 
+### The Gallery module
+
+`tools/Build-Module.ps1` builds the module in `out\JobSweep` from the scripts in
+this repository. Only the files it lists go in, so a private profile beside the
+scripts can't be published by accident. Its version and release notes come from
+`$JobSweepVersion` and the changelog below. To publish, give
+`Publish-PSResource` the manifest, not the folder:
+
+```powershell
+.\tools\Build-Module.ps1
+Publish-PSResource -Path .\out\JobSweep\JobSweep.psd1 -Repository PSGallery -ApiKey $key
+```
+
 ## Requirements
 
-Windows PowerShell 5.1 or PowerShell 7. No modules.
+Windows PowerShell 5.1 or PowerShell 7. Nothing else to install.
 
 ## How this is built
 
@@ -434,6 +527,19 @@ decide what ships.
 
 ## Changelog
 
+- **2.0.0** (2026-12-27): JobSweep is a module on the PowerShell Gallery.
+  - `Install-Module JobSweep -Scope CurrentUser` adds four commands: `Initialize-JobSweep`,
+    `Invoke-JobSweep`, `Find-JobSweepSource` and `Find-JobSweepEmployer`. They run the
+    same scripts with the same settings.
+  - The module keeps your profile and your sweeps in `Documents\JobSweep`, so an update
+    never touches them.
+  - `Initialize-JobSweep` creates your first profile from the example.
+  - A clone or a download works as before, with your files beside the scripts.
+  - The example tracking board, its screenshots and the prompt that builds yours have a
+    new design: stage tiles that filter, one Filters button, and clearer cards.
+  - `LocationExclude`, `CommuteExclude`, `RemoteBlock` and `TitleProtect` can be left out
+    of a profile. Leaving one out used to stop the sweep after it had read every board.
+  - 1 new regression case (1457), and a separate module test on both editions.
 - **1.24.2** (2026-12-27): Greenhouse postings have the right date and clean text.
   - The posted date was the last edit, so a posting from months ago could look days old.
     It is now the date the posting was first published.

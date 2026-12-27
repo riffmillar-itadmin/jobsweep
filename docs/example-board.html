@@ -6,421 +6,360 @@
 <title>Example Job Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <style id="app-css">
+/* Example Job Board.
+   Figtree throughout, one blue band (--band) for the title card and the Ended
+   bar, and one colour per stage: --s is the fill, --on the text on the fill,
+   --st stage-coloured text. The stage mark and word always appear with it. */
 :root{
-  --paper:#EFF2EE; --surface:#FBFCFA; --surface-2:#E6EAE4;
-  --ink:#141B18; --ink-2:#3D4A45; --meta:#63716C; --rule:#D3DAD3;
-  --accent:#1E6B54; --on-accent:#F7FAF8; --accent-soft:#DCEAE2;
-  --rust:#A8501E; --rust-soft:#F2E2D6;
-  --slate:#4C6470; --slate-soft:#DEE6EA;
-  --gold:#8A6A12; --gold-soft:#F0E7CE;
-  --shadow:0 1px 2px rgba(20,27,24,.05), 0 6px 18px -12px rgba(20,27,24,.22);
-  --maxw:1040px;
+  --paper:#F1F5F9; --surface:#FFFFFF; --surface-2:#E4EBF1;
+  --ink:#0E1B2A; --ink-2:#33445A; --meta:#506176; --rule:#CFD9E3;
+  --accent:#08745A; --on-accent:#FFFFFF; --accent-soft:#D3F5E9;
+  --rust:#B23A0A; --rust-soft:#FFE3D4;
+  --slate:#6535D0; --slate-soft:#EAE2FF;
+  --gold:#7A4F00; --gold-soft:#FFEBBD;
+  --band:#003B6F;
+  --c-new:#1D5BDB; --c-applied:#08745A; --c-short:#6D3BD6; --c-interview:#FFB020; --c-offer:#A8E12B; --c-passed:#C2410C; --c-rejected:#C41D55; --c-closed:#56657A;
+  --on-c:#FFFFFF; --on-bright:#10201A; --t-interview:#7A4F00; --t-offer:#3F5E00; --t-passed:#A33408;
+  --shadow:0 1px 2px rgba(14,27,42,.06),0 10px 24px -14px rgba(14,27,42,.28);
+  --radius:12px; --maxw:1040px;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --paper:#0F1513; --surface:#171F1C; --surface-2:#1F2926;
-    --ink:#E6EDE8; --ink-2:#B6C3BD; --meta:#8A9A94; --rule:#2A3733;
-    --accent:#5FBF9C; --on-accent:#0F1513; --accent-soft:#173129;
-    --rust:#E0925F; --rust-soft:#2E211A;
-    --slate:#8FB2C0; --slate-soft:#1B282D;
-    --gold:#D9B968; --gold-soft:#2C2515;
-    --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -14px rgba(0,0,0,.7);
+    --paper:#0B1219; --surface:#141E29; --surface-2:#1E2B39;
+    --ink:#EEF4FA; --ink-2:#C0CDDB; --meta:#96A7B9; --rule:#2C3C4D;
+    --accent:#3DDBA6; --on-accent:#08201A; --accent-soft:#103A31;
+    --rust:#FF9A66; --rust-soft:#3D2015;
+    --slate:#BCA3FF; --slate-soft:#2A2147;
+    --gold:#FFC247; --gold-soft:#3B2C0C;
+    --band:#003B6F;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 26px -14px rgba(0,0,0,.8);
+    --c-new:#7DB0FF; --c-applied:#3DDBA6; --c-short:#BCA3FF; --c-interview:#FFC247; --c-offer:#C6F25C; --c-passed:#FF9A66; --c-rejected:#FF8FB0; --c-closed:#AEBCCB;
+    --on-c:#10201A; --t-interview:#FFC247; --t-offer:#C6F25C; --t-passed:#FF9A66;
   }
 }
 :root[data-theme="dark"]{
-  --paper:#0F1513; --surface:#171F1C; --surface-2:#1F2926;
-  --ink:#E6EDE8; --ink-2:#B6C3BD; --meta:#8A9A94; --rule:#2A3733;
-  --accent:#5FBF9C; --on-accent:#0F1513; --accent-soft:#173129;
-  --rust:#E0925F; --rust-soft:#2E211A;
-  --slate:#8FB2C0; --slate-soft:#1B282D;
-  --gold:#D9B968; --gold-soft:#2C2515;
-  --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -14px rgba(0,0,0,.7);
+  --paper:#0B1219; --surface:#141E29; --surface-2:#1E2B39;
+  --ink:#EEF4FA; --ink-2:#C0CDDB; --meta:#96A7B9; --rule:#2C3C4D;
+  --accent:#3DDBA6; --on-accent:#08201A; --accent-soft:#103A31;
+  --rust:#FF9A66; --rust-soft:#3D2015;
+  --slate:#BCA3FF; --slate-soft:#2A2147;
+  --gold:#FFC247; --gold-soft:#3B2C0C;
+  --band:#003B6F;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 26px -14px rgba(0,0,0,.8);
+  --c-new:#7DB0FF; --c-applied:#3DDBA6; --c-short:#BCA3FF; --c-interview:#FFC247; --c-offer:#C6F25C; --c-passed:#FF9A66; --c-rejected:#FF8FB0; --c-closed:#AEBCCB;
+  --on-c:#10201A; --t-interview:#FFC247; --t-offer:#C6F25C; --t-passed:#FF9A66;
 }
+/* bright stage set on the blue band, in either theme */
+.stageband,details.endedtrack > summary{
+  --c-new:#7DB0FF; --c-applied:#3DDBA6; --c-short:#BCA3FF; --c-interview:#FFC247; --c-offer:#C6F25C; --c-passed:#FF9A66; --c-rejected:#FF8FB0; --c-closed:#AEBCCB;
+  --on-c:#10201A; --t-interview:#FFC247; --t-offer:#C6F25C; --t-passed:#FF9A66;
+}
+[data-stage],[data-k]{--on:var(--on-c);--st:var(--s)}
+[data-stage="todo"],[data-k="todo"]{--s:var(--c-new)}
+[data-stage="applied"],[data-k="applied"]{--s:var(--c-applied)}
+[data-stage="shortlisted"],[data-k="shortlisted"]{--s:var(--c-short)}
+[data-stage="interview"],[data-k="interview"]{--s:var(--c-interview);--on:var(--on-bright);--st:var(--t-interview)}
+[data-stage="offer"],[data-k="offer"]{--s:var(--c-offer);--on:var(--on-bright);--st:var(--t-offer)}
+[data-stage="passed"],[data-k="passed"]{--s:var(--c-passed);--st:var(--t-passed)}
+[data-stage="rejected"],[data-k="rejected"]{--s:var(--c-rejected)}
+[data-stage="closed"],[data-k="closed"],[data-k="ended"]{--s:var(--c-closed)}
 
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{
   margin:0; background:var(--paper); color:var(--ink);
-  font-family:"Newsreader",Georgia,"Times New Roman",serif;
-  font-size:17px; line-height:1.55; -webkit-font-smoothing:antialiased;
+  font-family:"Figtree",system-ui,sans-serif;
+  font-size:16px; line-height:1.55; -webkit-font-smoothing:antialiased; min-height:100vh;
 }
+a{color:var(--accent)} a:hover{color:var(--ink)}
+button,input,select,textarea{font-family:"Figtree",system-ui,sans-serif}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stageband :focus-visible,.masthead :focus-visible,details.endedtrack > summary:focus-visible{outline-color:#FFFFFF}
 .wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
-.sans{font-family:"Archivo",system-ui,sans-serif}
-.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
 
-/* masthead */
-header.masthead{border-bottom:1px solid var(--rule);background:var(--surface)}
-.masthead .wrap{padding-top:44px;padding-bottom:30px}
-.eyebrow{
-  font-family:"Archivo",system-ui,sans-serif;
-  font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--accent);margin:0 0 14px;
-}
-h1{
-  font-family:"Archivo",system-ui,sans-serif;
-  font-weight:700;letter-spacing:-.025em;line-height:1.02;
-  font-size:clamp(2.1rem,5.2vw,3.35rem);margin:0 0 16px;text-wrap:balance;
-}
-.standfirst{font-size:1.075rem;color:var(--ink-2);max-width:62ch;margin:0 0 26px}
+/* title card */
+header.masthead{background:var(--band);color:#fff}
+.masthead .wrap{padding-top:28px;padding-bottom:20px}
+.eyebrow{font:600 11.5px/1.4 "Figtree",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#C6F25C;margin:0 0 6px}
+h1{font:800 2.7rem/1.05 "Figtree",sans-serif;letter-spacing:-.025em;margin:0 0 8px;text-wrap:balance}
+.standfirst{color:#C9DCE2;font-size:1rem;margin:0;max-width:70ch}
 
-/* pipeline counters */
-.pipeline{display:flex;flex-wrap:wrap;gap:0;border-top:1px solid var(--rule);padding-top:18px;align-items:flex-start}
-.pgroup{display:flex;flex-direction:column;gap:7px}
-.pgroup + .pgroup{margin-left:30px;padding-left:30px;border-left:1px solid var(--rule)}
-.pgroup .prow{display:flex;flex-wrap:wrap}
-.gcap{font-family:"Archivo",system-ui,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--meta);opacity:.85;white-space:nowrap}
-.pstat{padding-right:28px;margin-right:28px;border-right:1px solid var(--rule)}
-.pgroup .prow .pstat:last-child{border-right:0;margin-right:0;padding-right:0}
-.pstat:last-child{border-right:0;margin-right:0;padding-right:0}
-.pstat b{
-  display:block;font-family:"JetBrains Mono",ui-monospace,monospace;
-  font-size:1.5rem;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink);
-}
-.pstat span{
-  display:block;font-family:"Archivo",system-ui,sans-serif;
-  font-size:10.5px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;
-  color:var(--meta);margin-top:5px;
-}
-.pstat[data-k="applied"] b{color:var(--accent)}
-.pstat[data-k="interview"] b{color:var(--gold)}
-.pstat[data-k="nomatch"] b{color:var(--rust)}
-.tier > h2 .sortnote{font-weight:500;color:var(--meta);font-size:.95rem;letter-spacing:0}
-.emptymsg{font-size:.95rem;color:var(--meta);padding:6px 0 24px}
+/* stage tiles: they filter the board, and shrink to one line in the fixed header */
+.stick{position:sticky;top:0;z-index:20}
+header.masthead .wrap{padding-bottom:6px}
+.stageband{background:var(--band);color:#fff}
+.stageband .wrap{position:relative;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:14px;padding-bottom:16px}
+.pstat{min-width:80px;padding:10px 11px;border-radius:var(--radius);border:1.5px solid var(--s);background:var(--s);color:var(--on);text-align:left}
+.pstat b{display:block;font:800 1.75rem/1.1 "Figtree",sans-serif;font-variant-numeric:tabular-nums}
+.pstat span{display:block;font:700 12px/1.4 "Figtree",sans-serif;white-space:nowrap}
+.pstat:hover{box-shadow:0 0 0 2px rgba(255,255,255,.55)}
+.pstat.total{--s:transparent;--on:#fff;border-color:transparent}
+.stageband.filtered .pstat{background:transparent;color:var(--st)}
+.stageband.filtered .pstat.total{color:#fff;border:1.5px dashed #fff}
+.stageband.filtered .pstat[aria-pressed="true"]{background:var(--s);color:var(--on);box-shadow:0 0 0 2px #fff}
+.stageband.compact .wrap{padding-top:9px;padding-bottom:9px;gap:6px}
+.stageband.compact:not(.filtered) .pstat.total{display:none}
+.stageband.compact .pstat{display:inline-flex;flex-direction:row-reverse;align-items:center;gap:6px;min-width:0;height:34px;padding:0 9px;border-radius:999px}
+.stageband.compact .pstat b{font-size:14px;line-height:1}
+html{scroll-padding-top:120px}
 
-/* deadline banner */
-.caveat{background:var(--surface-2);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
-.caveat .wrap{padding:22px 20px}
-.caveat h2{
-  font-family:"Archivo",system-ui,sans-serif;font-size:11.5px;font-weight:600;
-  letter-spacing:.13em;text-transform:uppercase;color:var(--rust);margin:0 0 10px;
-}
-.caveat p{margin:0 0 9px;font-size:.95rem;color:var(--ink-2);max-width:78ch}
-.caveat p:last-child{margin-bottom:0}
-.caveat strong{color:var(--ink);font-weight:500}
+/* how this board is screened */
+.caveat{background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.caveat summary{font:600 11.5px/1.4 "Figtree",sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-2);padding:13px 0;cursor:pointer;min-height:44px}
+.caveat summary:hover{color:var(--ink)}
+.caveat p{font-size:.95rem;color:var(--ink-2);margin:0 0 12px;max-width:78ch}
+.caveat strong{color:var(--ink);font-weight:600}
+.caveat details[open]{padding-bottom:6px}
 
-/* filter bar */
-.filterbar{
-  position:sticky;top:0;z-index:20;
-  background:color-mix(in srgb, var(--paper) 90%, transparent);
-  backdrop-filter:blur(10px);border-bottom:1px solid var(--rule);
-}
-.filterbar .wrap{padding-top:10px;padding-bottom:10px;display:flex;flex-direction:column;gap:8px}
-.barrow{display:flex;flex-wrap:wrap;gap:7px;align-items:center;width:100%}
-input.search{
-  flex:1 1 260px;min-width:0;max-width:420px;
-  font-family:"Archivo",system-ui,sans-serif;font-size:13px;
-  color:var(--ink);background:var(--surface);
-  border:1px solid var(--rule);border-radius:999px;padding:7px 14px;
-}
-input.search::placeholder{color:var(--meta)}
-input.search:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.sortlab{
-  font-family:"Archivo",system-ui,sans-serif;font-size:10.5px;font-weight:600;
-  letter-spacing:.11em;text-transform:uppercase;color:var(--meta);
-}
-select.sortsel{
-  font-family:"Archivo",system-ui,sans-serif;font-size:12.5px;font-weight:600;
-  color:var(--ink-2);background:var(--surface);
-  border:1px solid var(--rule);border-radius:999px;padding:6px 10px;cursor:pointer;
-}
+/* right half of the header: total, search, save state, Filters */
+.bandtools{flex:1 1 330px;display:flex;flex-wrap:wrap;gap:7px 9px;align-items:center;justify-content:flex-end}
+.bandtools .pstat.total{margin-right:auto}
+input.search{flex:1 1 130px;text-overflow:ellipsis;min-width:0;height:36px;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:999px;padding:0 14px}
+input.search::placeholder{color:var(--meta);text-overflow:ellipsis}
+#filterbtn{height:36px;padding:0 14px;border-radius:999px;border:1.5px solid #fff;background:transparent;color:#fff;font-size:13px;font-weight:700;white-space:nowrap}
+#filterbtn::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 3px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#filterbtn[aria-expanded="true"]::after{margin-bottom:-1px;transform:rotate(225deg)}
+#filterbtn:hover,#filterbtn[aria-expanded="true"]{background:#fff;color:#003B6F}
+#filterbtn.on{background:#C6F25C;border-color:#C6F25C;color:#10201A}
+.filterpanel{position:absolute;z-index:30;top:calc(100% + 6px);right:20px;width:min(560px,calc(100% - 40px));max-height:calc(100vh - 160px);overflow:auto;padding:14px 16px 16px;border:1px solid var(--rule);border-radius:var(--radius);background:var(--surface);color:var(--ink);box-shadow:0 18px 40px -12px rgba(0,0,0,.45)}
+.filterpanel :focus-visible{outline-color:var(--accent)}
+.filterpanel .hint{margin:0;font:600 10.5px/1.6 "Figtree",sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--meta)}
+.fphead{display:flex;justify-content:space-between;align-items:center;min-height:28px}
+.fprow{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}
+.fprow:last-child{margin-bottom:0}
+svg.mark{width:.85em;height:.85em;flex:none;margin-right:5px;vertical-align:-.06em;overflow:visible}
+.stagebadge svg.mark,.ecount svg.mark{margin-right:0}
+.sortlab{font:600 10.5px "Figtree",sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--meta)}
+select.sortsel{height:36px;font-size:12.5px;font-weight:600;color:var(--ink-2);background:var(--surface);border:1px solid var(--rule);border-radius:999px;padding:0 10px}
 select.sortsel:hover{border-color:var(--accent);color:var(--ink)}
-.filterbar .label{
-  font-family:"Archivo",system-ui,sans-serif;font-size:10.5px;font-weight:600;
-  letter-spacing:.11em;text-transform:uppercase;color:var(--meta);margin-right:3px;
-}
-button.chip{
-  font-family:"Archivo",system-ui,sans-serif;font-size:12.5px;font-weight:600;
-  background:var(--surface);color:var(--ink-2);
-  border:1px solid var(--rule);border-radius:999px;
-  padding:6px 13px;cursor:pointer;transition:background .13s,color .13s,border-color .13s;
-}
-button.chip:hover{border-color:var(--accent);color:var(--ink)}
+.barright{margin-left:auto;display:flex;align-items:center;gap:12px}
+.count{font:12px "Figtree",sans-serif;color:var(--meta);font-variant-numeric:tabular-nums}
+.savestate{display:flex;align-items:center;gap:6px;font:600 10.5px/1.3 "Figtree",sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#C9DCE2}
+.savestate .dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.savestate[data-s="saving"]{color:#FFC247}
+.savestate[data-s="saved"]{color:#3DDBA6}
+.savestate[data-s="local"],.savestate[data-s="conflict"]{color:#FF9A66}
+button.dlbtn,button.chip{height:34px;font-size:12.5px;font-weight:600;background:var(--surface);color:var(--ink-2);border:1px solid var(--rule);border-radius:999px;padding:0 13px;transition:background .13s,color .13s,border-color .13s}
+button.dlbtn:hover,button.chip:hover{border-color:var(--accent);color:var(--ink)}
 button.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-button:focus-visible,a:focus-visible,textarea:focus-visible,summary:focus-visible{
-  outline:2px solid var(--accent);outline-offset:2px;
-}
-.barright{margin-left:auto;display:flex;align-items:center;gap:14px}
-.count{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;color:var(--meta);font-variant-numeric:tabular-nums}
-.savestate{
-  font-family:"Archivo",system-ui,sans-serif;font-size:10.5px;font-weight:600;
-  letter-spacing:.09em;text-transform:uppercase;color:var(--meta);
-  display:flex;align-items:center;gap:6px;white-space:nowrap;
-}
-.savestate .dot{width:7px;height:7px;border-radius:50%;background:var(--meta);flex:none}
-.savestate[data-s="saving"]{color:var(--gold)} .savestate[data-s="saving"] .dot{background:var(--gold)}
-.savestate[data-s="saved"]{color:var(--accent)} .savestate[data-s="saved"] .dot{background:var(--accent)}
-.savestate[data-s="local"]{color:var(--rust)} .savestate[data-s="local"] .dot{background:var(--rust)}
-.savestate[data-s="conflict"]{color:var(--rust)} .savestate[data-s="conflict"] .dot{background:var(--rust)}
+button.chip[aria-pressed="true"]::before{content:"\2713\00a0"}
+.mdnote{font-size:11px;color:var(--rust)}
+.endedchips{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:999px;background:var(--surface);padding:2px;gap:2px}
+.endedchips button.chip{border-color:transparent;height:30px}
+.endedchips button.chip.sub{border:1px dashed var(--rule)}
+.endedchips button.chip.sub[aria-pressed="true"]{border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent)}
+.endedchips button.chip.sub:disabled{cursor:not-allowed;color:var(--meta);background:var(--surface-2)}
+.endedchips button.chip.sub:disabled[aria-pressed="true"]::before{content:none}
+button.linkbtn{background:none;border:0;padding:4px 2px;font-size:12px;font-weight:600;color:var(--accent);text-decoration:underline}
+button.linkbtn:hover{color:var(--ink)}
 
 /* sections */
-main .wrap{padding-top:36px;padding-bottom:20px}
-.tier{margin-bottom:44px}
-.tier > h2{
-  font-family:"Archivo",system-ui,sans-serif;
-  font-size:1.32rem;font-weight:700;letter-spacing:-.015em;margin:0 0 4px;
-}
-.tier > p.tiernote{margin:0 0 20px;font-size:.95rem;color:var(--meta);max-width:72ch}
+main .wrap{padding-top:26px;padding-bottom:20px}
+.tier{margin-bottom:34px}
+.boardhead{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:14px}
+.boardhead h2{font:700 1.2rem "Figtree",sans-serif;letter-spacing:-.01em;margin:0}
+.boardhead .sortlab{font:500 13.5px "Figtree",sans-serif;letter-spacing:0;text-transform:none}
+.boardhead .count{font-size:13px}
+.tier > h2{font:700 1.2rem "Figtree",sans-serif;letter-spacing:-.01em;margin:0 0 4px}
+.tier > p.tiernote{margin:0 0 16px;font-size:.95rem;color:var(--meta);max-width:72ch}
+.sortnote{font-weight:500;font-size:.85rem;color:var(--meta);letter-spacing:0}
+.emptymsg{font-size:.95rem;color:var(--meta);margin:0 0 12px}
 
 /* lead card */
-.lead{
-  position:relative;background:var(--surface);
-  border:1px solid var(--rule);border-left-width:4px;border-radius:3px;
-  padding:17px 20px 14px;margin-bottom:12px;box-shadow:var(--shadow);
-  transition:opacity .15s;
-}
-.lead[data-reach="walk"],.lead[data-reach="link"],.lead[data-reach="bus"]{border-left-color:var(--accent)}
-.lead[data-reach="long"]{border-left-color:var(--slate)}
-.lead[data-reach="hard"]{border-left-color:var(--rust)}
-.lead[data-reach="remote"],.lead[data-reach="usremote"]{border-left-color:var(--ink-2)}
-.lead[data-reach="twoline"]{border-left-color:var(--slate)}
-.lead[data-stage="closed"]{opacity:.45}
-.lead[data-stage="nomatch"]{opacity:.5}
-.lead[data-stage="notsel"]{opacity:.55}
-.lead[data-stage="applied"]{background:color-mix(in srgb, var(--accent-soft) 34%, var(--surface))}
-.lead[data-stage="interview"]{background:color-mix(in srgb, var(--gold-soft) 42%, var(--surface))}
-
-.lead .co{
-  font-family:"Archivo",system-ui,sans-serif;
-  font-size:11px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;
-  color:var(--accent);margin:0 0 5px;
-}
-.lead .co .ind{color:var(--meta);font-weight:500}
-.lead h3{
-  font-family:"Archivo",system-ui,sans-serif;
-  font-size:1.16rem;font-weight:600;letter-spacing:-.012em;line-height:1.25;
-  margin:0 0 10px;text-wrap:balance;
-}
-.lead h3 a{color:var(--ink);text-decoration:none;border-bottom:1.5px solid var(--accent-soft)}
-.lead h3 a:hover{border-bottom-color:var(--accent)}
-
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:11px}
-.tag{
-  font-family:"Archivo",system-ui,sans-serif;font-size:10.5px;font-weight:600;
-  letter-spacing:.07em;text-transform:uppercase;padding:3px 8px;border-radius:3px;
-  background:var(--surface-2);color:var(--meta);white-space:nowrap;
-}
-.tag.mode{background:var(--accent-soft);color:var(--accent)}
-.tag.fresh{background:var(--accent-soft);color:var(--accent)}
+.lead{position:relative;background:var(--surface);border:1px solid color-mix(in srgb,var(--s) 38%,var(--rule));border-radius:var(--radius);padding:0 20px 14px;margin-bottom:16px;box-shadow:var(--shadow)}
+.leadhead{display:flex;gap:14px;justify-content:space-between;align-items:flex-start;margin:0 -20px;padding:14px 20px 13px;border-radius:11px 11px 0 0;background:color-mix(in srgb,var(--s) 15%,var(--surface))}
+.leadhead > div{min-width:0}
+.lead .co{font:700 13px/1.45 "Figtree",sans-serif;color:var(--st);margin:0 0 2px;overflow-wrap:anywhere}
+.lead .co .ind{color:var(--ink-2);font-weight:500}
+.lead h3{font:700 1.3rem/1.25 "Figtree",sans-serif;letter-spacing:-.012em;margin:0;text-wrap:balance;overflow-wrap:anywhere}
+.lead h3 a{color:var(--ink);text-decoration:none}
+.lead h3 a:hover{color:var(--st);text-decoration:underline}
+.badges{flex:none;display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.stagebadge{flex:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font:700 12.5px "Figtree",sans-serif;padding:6px 12px;border-radius:999px;border:1px solid transparent;background:var(--s);color:var(--on)}
+.stagebadge.arch{color:var(--ink-2);background:transparent;border:1px dashed var(--meta)}
+.keyrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;margin:13px 0 9px;font:600 14px/1.45 "Figtree",sans-serif;color:var(--ink-2)}
+.keyrow > span{min-width:0;overflow-wrap:anywhere}
+.keyrow .pay{font:800 1.08rem "Figtree",sans-serif;color:var(--ink)}
+.keyrow .pay.none{font-weight:600;font-size:14px;color:var(--meta)}
+.keyrow .score{font:700 12.5px "Figtree",sans-serif;background:var(--ink);color:var(--paper);border-radius:6px;padding:3px 9px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.is-edited::after{content:" \270E"}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.tag{font:600 12px/1.4 "Figtree",sans-serif;padding:3px 9px;border-radius:6px;background:var(--surface-2);color:var(--ink-2);max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.tag.strong{background:var(--accent);color:var(--on-accent)}
 .tag.check{background:var(--rust-soft);color:var(--rust)}
+.tag.review{background:var(--gold-soft);color:var(--gold)}
+.reviewgrp{display:inline-flex;flex-wrap:wrap;max-width:100%;border-radius:6px;overflow:hidden;background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 45%,transparent)}
+.reviewgrp .tag.review{border-radius:0;background:transparent;padding:2px 9px}
+.reviewgrp button{border:0;border-left:1px solid color-mix(in srgb,var(--gold) 45%,transparent);background:var(--surface);color:var(--gold);font:700 12px/1.4 "Figtree",sans-serif;padding:2px 10px}
+.reviewgrp button:hover{background:var(--gold);color:var(--surface)}
+.reviewgrp button:focus-visible{outline-offset:-2px}
+.tag.deal{background:var(--rust-soft);color:var(--rust)}
+.tag.fresh{background:var(--accent-soft);color:var(--accent)}
 .tag.type{background:var(--slate-soft);color:var(--slate)}
-.tag.pay{
-  background:transparent;border:1px solid var(--rule);color:var(--ink-2);
-  font-family:"JetBrains Mono",ui-monospace,monospace;font-size:10.5px;
-  letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;
-}
-
-.tag.deg{
-  background:transparent;border:1px dashed var(--rule);color:var(--meta);
-}
+.tag.assumed{background:transparent;border:1px dashed var(--rule);color:var(--meta)}
+.tag.deg{background:transparent;border:1px dashed var(--rule);color:var(--meta)}
 .tag.deg.ok{border-style:solid;border-color:color-mix(in srgb, var(--accent) 40%, transparent);color:var(--accent)}
 .tag.deg.soft{border-style:solid;border-color:var(--rule);color:var(--ink-2)}
 .tag.deg.gate{border-style:solid;background:var(--rust-soft);border-color:var(--rust-soft);color:var(--rust)}
+.commute{display:flex;flex-wrap:wrap;gap:2px 10px;margin:0 0 6px;font-size:.93rem;color:var(--ink-2);max-width:78ch}
+.commute .ct{font:600 13.5px/1.6 "Figtree",sans-serif;color:var(--accent)}
+.note{font-size:.95rem;color:var(--ink-2);margin:0 0 6px;max-width:78ch;white-space:pre-line}
+.note.clamp{white-space:normal}
+.note.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.note.degnote{border-left:2px solid var(--rule);padding-left:10px;font-style:italic}
+.note.mine{border-left:2px solid var(--accent);padding-left:10px}
+.note.mine b{color:var(--ink);font-weight:600}
+.moreinfo{margin-top:6px}
 
-.commute{display:flex;gap:9px;align-items:baseline;font-size:.93rem;color:var(--ink-2);margin:0 0 9px;max-width:74ch}
-.commute .ct{
-  font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;
-  font-weight:500;white-space:nowrap;padding-top:1px;
-}
-.lead[data-reach="walk"] .ct,.lead[data-reach="link"] .ct,.lead[data-reach="bus"] .ct{color:var(--accent)}
-.lead[data-reach="long"] .ct{color:var(--slate)}
-.lead[data-reach="hard"] .ct{color:var(--rust)}
-.lead[data-reach="remote"] .ct,.lead[data-reach="usremote"] .ct{color:var(--meta)}
-.lead[data-reach="twoline"] .ct{color:var(--slate)}
-.note{font-size:.9rem;color:var(--meta);margin:0 0 12px;max-width:76ch}
-.note.degnote{border-left:2px solid var(--rule);padding-left:10px;font-style:italic;margin-top:-4px}
+details.why{margin:2px 0 8px}
+details.why > summary{font:600 12px "Figtree",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--meta);cursor:pointer}
+details.why ul{margin:8px 0 0;padding-left:20px;font-size:.92rem;color:var(--ink-2)}
+details.why li{margin-bottom:4px}
+details.why li.quote{font-style:italic;color:var(--meta)}
+details.why li.rv{color:var(--gold)}
 
 /* tracker row */
-.track{border-top:1px solid var(--rule);padding-top:11px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.stages{display:inline-flex;border:1px solid var(--rule);border-radius:4px;overflow:hidden;background:var(--paper)}
-.stages button{
-  font-family:"Archivo",system-ui,sans-serif;font-size:11px;font-weight:600;
-  letter-spacing:.06em;text-transform:uppercase;
-  background:transparent;border:0;border-right:1px solid var(--rule);
-  color:var(--meta);padding:6px 11px;cursor:pointer;transition:background .12s,color .12s;
-}
+.track{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-top:1px solid var(--rule);padding-top:11px;margin-top:11px}
+.stages{display:inline-flex;flex-wrap:wrap;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--paper)}
+.stages button{font-size:12px;font-weight:600;background:transparent;border:0;border-right:1px solid var(--rule);color:var(--meta);height:30px;padding:0 9px;transition:background .12s,color .12s}
 .stages button:last-child{border-right:0}
 .stages button:hover{color:var(--ink);background:var(--surface-2)}
-.stages button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
-.stages button[data-stage="interview"][aria-pressed="true"]{background:var(--gold);color:var(--on-accent)}
-.stages button[data-stage="closed"][aria-pressed="true"]{background:var(--meta);color:var(--on-accent)}
-.stages button[data-stage="nomatch"][aria-pressed="true"]{background:var(--rust);color:var(--on-accent)}
-.stages button[data-stage="notsel"][aria-pressed="true"]{background:var(--slate);color:var(--on-accent)}
-
-.stamp{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;color:var(--meta);font-variant-numeric:tabular-nums}
-.track .srclink{
-  font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;
-  color:var(--accent);text-decoration:none;margin-left:auto;
-}
-.track .srclink:hover{text-decoration:underline}
-.track .nolink{font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;color:var(--meta);margin-left:auto}
-button.notestoggle{
-  font-family:"Archivo",system-ui,sans-serif;font-size:11px;font-weight:600;
-  letter-spacing:.06em;text-transform:uppercase;
-  background:transparent;border:1px solid var(--rule);border-radius:4px;
-  color:var(--meta);padding:6px 10px;cursor:pointer;
-}
+.stages button[aria-pressed="true"]{background:var(--s);color:var(--on)}
+.endedline{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.endedline em{font-weight:500;color:var(--meta)}
+.stamp{font-size:12px;color:var(--meta);font-variant-numeric:tabular-nums}
+button.notestoggle{height:30px;font-size:12px;font-weight:600;background:transparent;border:1px solid var(--rule);border-radius:6px;color:var(--meta);padding:0 10px}
 button.notestoggle:hover{border-color:var(--accent);color:var(--ink)}
 button.notestoggle[data-has="1"]{border-color:var(--accent);color:var(--accent)}
-textarea.notes{
-  width:100%;margin-top:11px;min-height:66px;resize:vertical;
-  font-family:"Newsreader",Georgia,serif;font-size:.93rem;line-height:1.5;
-  color:var(--ink);background:var(--paper);
-  border:1px solid var(--rule);border-radius:4px;padding:9px 11px;
-}
+.track .srclink{margin-left:auto;font:600 12px "Figtree",sans-serif;color:var(--accent);text-decoration:none}
+.track .srclink:hover{text-decoration:underline}
+.track .nolink{margin-left:auto;font:600 12px "Figtree",sans-serif;color:var(--meta)}
+textarea.notes{width:100%;margin-top:11px;min-height:66px;resize:vertical;font-size:.95rem;line-height:1.5;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:9px 11px}
 textarea.notes::placeholder{color:var(--meta)}
 
-/* reference */
-details.ref{
-  background:var(--surface);border:1px solid var(--rule);border-radius:3px;
-  margin-bottom:10px;
-}
-details.ref > summary{
-  font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;
-  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);
-  padding:15px 20px;cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;
-}
+/* edit pane */
+.editpanel{margin-top:14px;border:1px solid color-mix(in srgb,var(--s) 38%,var(--rule));border-radius:var(--radius);background:var(--paper);overflow:hidden}
+.edhead{padding:11px 16px;background:color-mix(in srgb,var(--s) 15%,var(--surface))}
+.edhead h4{font:700 1rem/1.3 "Figtree",sans-serif;margin:0;color:var(--ink)}
+.edhead p{font-size:.85rem;color:var(--ink-2);margin:2px 0 0}
+.edbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 16px}
+.edgroup{margin:0;min-width:0;border:1px solid var(--rule);border-radius:10px;background:var(--surface);padding:12px 14px 14px}
+.edgroup h5{font:700 11px "Figtree",sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--meta);margin:0 0 9px}
+.edfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.edfield{min-width:0}
+.edfield > label{display:block;font:600 12.5px/1.5 "Figtree",sans-serif;color:var(--ink-2);margin-bottom:3px}
+.edfield input,.edfield select{width:100%;min-width:0;height:36px;font-size:14px;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:0 10px;font-variant-numeric:tabular-nums}
+.edfield input:hover,.edfield select:hover{border-color:var(--accent)}
+.edfield input[type=date]:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.edtoggles{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+.edtoggles:first-of-type{margin-top:0}
+.edtoggle{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.edtoggle label{position:relative;cursor:pointer}
+.edtoggle input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.edtoggle label span{display:inline-flex;align-items:center;height:34px;padding:0 13px;border:1px solid var(--rule);border-radius:999px;background:var(--surface);font:600 12.5px "Figtree",sans-serif;color:var(--ink-2)}
+.edtoggle input:hover + span{border-color:var(--accent);color:var(--ink)}
+.edtoggle input:checked + span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.edtoggle input:checked + span::before{content:"\2713\00a0"}
+.edtoggle input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+button.revert{font:600 11.5px/1.4 "Figtree",sans-serif;border:0;border-radius:6px;background:var(--gold-soft);color:var(--gold);padding:3px 8px;margin-top:5px}
+.edtoggle button.revert{margin-top:0}
+button.revert:hover{background:var(--gold);color:var(--surface)}
+.eacts{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--rule);background:var(--surface)}
+button.ebtn{height:36px;font-size:13px;font-weight:700;border:1px solid var(--rule);border-radius:999px;background:var(--surface);color:var(--ink-2);padding:0 18px}
+button.ebtn:hover{border-color:var(--accent);color:var(--ink)}
+button.ebtn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button.ebtn.primary:hover{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+
+/* Ended: a solid blue bar, open or closed */
+details.endedtrack{margin-top:30px;border:2px solid var(--band);border-radius:14px;overflow:hidden}
+details.endedtrack > summary{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;background:var(--band);padding:15px 18px;color:#fff;cursor:pointer}
+details.endedtrack > summary::-webkit-details-marker{display:none}
+details.endedtrack > summary::before{content:"\25B8";font:500 18px "Figtree",sans-serif;width:14px}
+details.endedtrack[open] > summary::before{content:"\25BE"}
+details.endedtrack > summary:focus-visible{outline-offset:-4px}
+.etitle{font-size:1.25rem;font-weight:700}
+.ecount{font-size:14px;font-weight:600;color:var(--st)}
+.ecount b{font:800 18px "Figtree",sans-serif;font-variant-numeric:tabular-nums}
+.ecount i{font-style:normal;font-weight:500;color:#C9DCE2;font-size:13px}
+.openpill{margin-left:auto;font-size:12px;font-weight:700;border-radius:999px;padding:7px 14px;background:#fff;color:#003B6F}
+.endedbody{padding:18px 16px 6px;border-top:1px solid var(--rule)}
+.endgroup{margin-bottom:18px}
+.endgroup > h2{margin-bottom:12px}
+.archnote{font-size:.95rem;color:var(--meta);margin:0 0 12px}
+.lead.ended{box-shadow:none}
+.lead.ended .leadhead{background:color-mix(in srgb,var(--s) 9%,var(--surface))}
+.lead.ended h3,.lead.ended h3 a{color:var(--ink-2)}
+.lead.archived{background:var(--surface-2);border:1px dashed var(--meta)}
+.lead.archived .leadhead{background:transparent}
+.lead.archived .co{color:var(--ink-2)}
+.lead.archived .stagebadge:not(.arch){background:transparent;color:var(--st);border-color:currentColor}
+.lead.archived .keyrow .pay{color:var(--ink-2)}
+
+/* reference sections */
+details.ref{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);margin-bottom:10px}
+details.ref > summary{font:600 12px "Figtree",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);padding:15px 20px;cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}
 details.ref > summary::-webkit-details-marker{display:none}
-details.ref > summary::before{
-  content:"+";font-family:"JetBrains Mono",monospace;color:var(--accent);
-  font-size:15px;line-height:1;flex:none;
-}
+details.ref > summary::before{content:"+";color:var(--accent);font-size:16px;line-height:1;flex:none;font-weight:700}
 details.ref[open] > summary::before{content:"\2212"}
 details.ref > summary:hover{color:var(--ink)}
 details.ref .refbody{padding:0 20px 16px}
 details.ref ul{margin:0;padding-left:20px}
 details.ref li{margin-bottom:8px;font-size:.94rem;color:var(--ink-2)}
-details.ref li b{color:var(--ink);font-weight:500}
-details.ref li a{color:var(--accent)}
+details.ref li b{color:var(--ink);font-weight:600}
 details.ref.dead li{color:var(--meta);font-size:.92rem}
 details.ref.dead li b{color:var(--ink-2)}
 
-.caveat details.log{background:transparent;border:0;border-top:1px solid var(--rule);border-radius:0;margin:14px 0 0;box-shadow:none}
-.caveat details.log > summary{
-  font-family:"Archivo",system-ui,sans-serif;font-size:11.5px;font-weight:600;
-  letter-spacing:.11em;text-transform:uppercase;color:var(--meta);
-  padding:13px 0 11px;cursor:pointer;list-style:none;display:flex;align-items:center;gap:9px;
-}
-.caveat details.log > summary::-webkit-details-marker{display:none}
-.caveat details.log > summary::before{
-  content:"+";font-family:"JetBrains Mono",monospace;color:var(--rust);
-  font-size:15px;line-height:1;flex:none;
-}
-.caveat details.log[open] > summary::before{content:"\2212"}
-.caveat details.log > summary:hover{color:var(--ink)}
-.caveat details.log .logbody{padding:2px 0 4px}
-
 footer.end{border-top:1px solid var(--rule);background:var(--surface);margin-top:34px}
-footer.end .wrap{padding:26px 20px 40px}
+footer.end .wrap{padding:22px 20px 36px}
 footer.end p{font-size:.9rem;color:var(--meta);margin:0 0 8px;max-width:76ch}
 
 @media (max-width:640px){
-  body{font-size:16px}
-  .filterbar{position:static;backdrop-filter:none;background:var(--paper)}
-  .masthead .wrap{padding-top:32px;padding-bottom:22px}
-  .pstat{padding-right:18px;margin-right:18px}
-  .pgroup + .pgroup{margin-left:0;padding-left:0;border-left:0;margin-top:16px}
-  .pipeline{flex-direction:column}
-  .track .srclink,.track .nolink{margin-left:0;width:100%}
-  .stages button{padding:6px 9px;font-size:10.5px}
+  .wrap{padding:0 14px}
+  h1{font-size:1.9rem}
+  .stageband .wrap,.stageband.compact .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pstat{min-width:0;padding:7px 9px}
+  .pstat span{font-size:11.5px}
+  .bandtools{grid-column:1/-1}
+  .pstat.total{padding:0 8px}
+  .stageband.compact .pstat{height:36px;padding:0 4px;gap:4px;justify-content:center}
+  .stageband.compact .pstat span{font-size:11px}
+  html{scroll-padding-top:150px}
+  input.search{height:40px;font-size:16px;padding:0 12px}
+  #filterbtn{height:40px}
+  .filterpanel{right:14px;width:calc(100% - 28px)}
+  .savestate[data-s="saved"]{font-size:0;gap:0}
+  select.sortsel,button.chip,button.dlbtn{height:44px}
+  .endedchips button.chip{height:40px}
+  .barright{margin-left:0;width:100%;justify-content:space-between}
+  .leadhead{flex-direction:column-reverse;gap:8px;margin:0 -14px;padding:13px 14px 12px}
+  .badges{justify-content:flex-start}
+  .lead{padding:0 14px 12px}
+  .stages{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:100%}
+  .stages button{grid-column:span 2;height:44px;border-bottom:1px solid var(--rule);padding:0 4px}
+  .stages button:nth-child(n+4){grid-column:span 3}
+  .endstages button:nth-child(n){grid-column:span 2}
+  button.notestoggle{height:44px}
+  .track .srclink,.track .nolink{margin-left:0;width:100%;padding:10px 0}
+  .openpill{margin-left:0}
+  .endedbody{padding:14px 8px 2px}
+  .edbody{grid-template-columns:minmax(0,1fr);padding:12px}
+  .edfield input,.edfield select,.edtoggle label span,button.ebtn{height:44px}
+  .edfield input,.edfield select{font-size:16px}
+  .eacts .ebtn{flex:1}
+  .reviewgrp .tag.review,.reviewgrp button{padding-top:7px;padding-bottom:7px}
 }
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
-
-/* ---- v2: stages, scores, ended track, card editing ---- */
-/* long pay and work-mode text used to run off a phone screen; let tags wrap */
-.tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-.lead[data-stage="passed"]{opacity:.5}
-.lead[data-stage="rejected"]{opacity:.55}
-.lead[data-stage="shortlisted"]{background:color-mix(in srgb, var(--slate-soft) 45%, var(--surface))}
-.lead[data-stage="offer"]{background:color-mix(in srgb, var(--accent-soft) 60%, var(--surface));border-left-color:var(--accent)}
-.stages button[data-stage="shortlisted"][aria-pressed="true"]{background:var(--slate);color:var(--on-accent)}
-.stages button[data-stage="offer"][aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
-.stages button[data-stage="passed"][aria-pressed="true"]{background:var(--rust);color:var(--on-accent)}
-.stages button[data-stage="rejected"][aria-pressed="true"]{background:var(--slate);color:var(--on-accent)}
-.endstages{opacity:.8}
-.endstages button{font-size:10px;padding:5px 8px}
-.endedline{font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;color:var(--ink-2)}
-.endedline em{font-weight:500;color:var(--meta)}
-
-.scoretags{margin-top:-4px}
-.tag.score{background:var(--surface);border:1px solid var(--rule);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,monospace;letter-spacing:0;text-transform:none}
-.tag.strong{background:var(--accent-soft);color:var(--accent)}
-.tag.review{background:var(--gold-soft);color:var(--gold)}
-.tag.deal{background:var(--rust-soft);color:var(--rust)}
-.tag.assumed{background:transparent;border:1px dashed var(--rule);color:var(--meta);text-transform:none;letter-spacing:.02em}
-.tag.is-edited::after{content:" \270E";}
-button.linkbtn{
-  font-family:"Archivo",system-ui,sans-serif;font-size:11.5px;font-weight:600;
-  background:none;border:0;padding:3px 2px;color:var(--accent);cursor:pointer;text-decoration:underline;
-}
-
-details.why{margin:-4px 0 12px}
-details.why > summary{
-  font-family:"Archivo",system-ui,sans-serif;font-size:11px;font-weight:600;letter-spacing:.08em;
-  text-transform:uppercase;color:var(--meta);cursor:pointer;
-}
-details.why ul{margin:8px 0 0;padding-left:20px;font-size:.9rem;color:var(--ink-2)}
-details.why li{margin-bottom:4px}
-details.why li.quote{font-style:italic;color:var(--meta)}
-details.why li.rv{color:var(--gold)}
-
-details.endedtrack{border-top:2px solid var(--rule);margin-top:10px;padding-top:6px}
-details.endedtrack > summary{
-  list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:18px;
-  padding:14px 0;font-family:"Archivo",system-ui,sans-serif;
-}
-details.endedtrack > summary::-webkit-details-marker{display:none}
-details.endedtrack > summary::before{content:"+";font-family:"JetBrains Mono",monospace;color:var(--accent);font-size:16px}
-details.endedtrack[open] > summary::before{content:"\2212"}
-.etitle{font-size:1.32rem;font-weight:700;letter-spacing:-.015em}
-.ecount{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--meta)}
-.ecount b{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:1rem;font-weight:500;color:var(--ink);letter-spacing:0}
-.endgroup{margin-top:18px}
-
-.editpanel{margin-top:12px;border:1px solid var(--rule);border-radius:4px;background:var(--paper);padding:12px 14px}
-.ehint{font-size:.85rem;color:var(--meta);margin:0 0 10px}
-.erow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--rule)}
-.elab{font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;color:var(--ink-2)}
-.edmark{font-style:normal;font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
-.erow input[type=number],.erow input[type=date],.erow select{
-  font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;color:var(--ink);background:var(--surface);
-  border:1px solid var(--rule);border-radius:4px;padding:5px 8px;min-width:0;width:100%;
-}
-.erow input[type=checkbox]{justify-self:start;width:16px;height:16px;accent-color:var(--accent)}
-.eacts{display:flex;gap:8px;margin-top:12px}
-button.ebtn{
-  font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;
-  border:1px solid var(--rule);border-radius:4px;background:var(--surface);color:var(--ink-2);padding:7px 14px;cursor:pointer;
-}
-button.ebtn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-
-button.chip.custom{border-style:dashed}
-details.morefilters{position:relative}
-details.morefilters > summary{
-  list-style:none;cursor:pointer;font-family:"Archivo",system-ui,sans-serif;font-size:12px;font-weight:600;
-  color:var(--meta);padding:6px 10px;border:1px solid transparent;border-radius:999px;
-}
-details.morefilters > summary::-webkit-details-marker{display:none}
-details.morefilters > summary:hover{color:var(--ink);border-color:var(--rule)}
-.mfbody{
-  position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:230px;
-  background:var(--surface);border:1px solid var(--rule);border-radius:6px;box-shadow:var(--shadow);padding:10px 12px;
-}
-.mfbody p{font-size:.82rem;color:var(--meta);margin:0 0 6px}
-.mfbody label{display:flex;gap:8px;align-items:center;font-family:"Archivo",system-ui,sans-serif;font-size:12.5px;color:var(--ink-2);padding:3px 0}
-.mfbody em{font-style:normal;font-size:10px;color:var(--meta);text-transform:uppercase;letter-spacing:.08em}
-@media (max-width:640px){
-  .erow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  .erow > :last-child{grid-column:1 / -1}
-  .mfbody{left:auto;right:0}
-}
 </style>
 </head>
 <body>
 <div id="root"></div>
-<script type="application/json" id="app-state">{"v": 2, "marks": {"Example Health::Endpoint Engineer (Intune)": {"s": "interview", "changed": "2026-10-14", "applied": "2026-10-15", "n": "Recruiter screen Oct 24. Panel interview Nov 5, two hours, with the endpoint team. Bring the Autopilot rollout story."}, "Example Fintech::Endpoint Security Analyst": {"s": "applied", "changed": "2026-10-20", "applied": "2026-10-22", "n": "Applied with the security-focused resume. No reply yet; follow up Nov 5."}, "Example Bank::Microsoft 365 Administrator": {"s": "shortlisted", "changed": "2026-10-17", "applied": "2026-10-18", "n": "Recruiter called Oct 27: shortlisted, degree can be waived with experience. Hiring manager call to be scheduled."}, "Example Cloud Co::Desktop Support Engineer II": {"s": "applied", "changed": "2026-10-23", "applied": "2026-10-24", "n": "Applied Oct 24."}, "Example Schools::Technology Support Technician": {"s": "todo", "changed": "2026-10-31"}, "Example Biotech::IT Support Specialist": {"s": "todo", "changed": "2026-10-30"}, "Example Legal::Systems Administrator": {"s": "todo", "changed": "2026-10-28"}, "Example Manufacturing::Desktop Technician (6-month contract)": {"s": "applied", "changed": "2026-10-21", "applied": "2026-10-21", "n": "Agency submitted me Oct 21."}, "Example Health::Service Desk Lead": {"s": "passed", "changed": "2026-10-14", "n": "Passed: people management and weekends. The endpoint role at the same employer is the better fit.", "from": "todo"}, "Example Bank::Intune Engineer": {"s": "rejected", "changed": "2026-10-03", "applied": "2026-10-04", "n": "Rejected Oct 16: filled internally.", "from": "applied"}, "Example Biotech::Lab Systems Analyst": {"s": "closed", "changed": "2026-09-29", "from": "todo"}}, "savedAt": "2026-11-02T22:00:00.000Z"}</script>
-<script type="application/json" id="app-leads">[{"tier": 1, "co": "Example Health", "ind": "Healthcare — regional hospital system", "type": "Direct", "title": "Endpoint Engineer (Intune)", "mode": "Hybrid — Harborview, 3 days onsite", "reach": "link", "ct": "rail · 18 min", "verify": false, "commute": "Harbor Line from Old Town to Medical Center, then a 4-minute walk. Three days onsite, two at home.", "date": "Posted Oct 14", "pay": "$88,000 – $112,000 a year", "deg": "equiv", "degnote": "“Bachelor’s degree or equivalent combination of education and experience.”", "src": "Example Health careers", "url": "https://example.com/careers/endpoint-engineer-intune", "note": "The closest fit on the board. Intune, Autopilot and Windows 11 rollout are the first three duties, and the team is moving 9,000 devices off on-premises imaging this year."}, {"tier": 1, "co": "Example Fintech", "ind": "Financial technology — payments", "type": "Direct", "title": "Endpoint Security Analyst", "mode": "Remote — Westmark", "reach": "remote", "ct": "remote · WM", "verify": false, "commute": "Remote within Westmark, company laptop. One onsite week a year in Harborview.", "date": "Posted Oct 20", "pay": "$105,000 – $130,000 a year", "deg": "none", "src": "Example Fintech careers", "url": "https://example.com/careers/endpoint-security-analyst", "note": "Defender for Endpoint and Intune compliance policies. Less hands-on than the Example Health role, but the pay is the best on the board."}, {"tier": 1, "co": "Example Bank", "ind": "Banking — community bank", "type": "Direct", "title": "Microsoft 365 Administrator", "mode": "Onsite — Harborview, Old Town", "reach": "walk", "ct": "walk · 9 min", "verify": false, "commute": "Nine-minute walk from Old Town. Fully onsite, standard hours.", "date": "Posted Oct 17", "pay": "$95,000 – $120,000 a year", "deg": "hard", "degnote": "“Bachelor’s degree in Information Technology required.” No equivalency clause.", "src": "Example Bank careers", "url": "https://example.com/careers/microsoft-365-administrator", "note": "Exchange Online, Teams and SharePoint administration. The degree line is the only thing in the way, and the recruiter said it is negotiable."}, {"tier": 1, "co": "Example Cloud Co", "ind": "Software — cloud services", "type": "Direct", "title": "Desktop Support Engineer II", "mode": "Remote (US)", "reach": "usremote", "ct": "remote · US", "verify": false, "commute": "Remote anywhere in the US. Pacific hours, no on-call.", "date": "Posted Oct 23", "pay": "$31.10 – $44.60 per hour", "deg": "pref", "degnote": "“Degree preferred.”", "src": "Example Cloud Co careers", "url": "https://example.com/careers/desktop-support-engineer-ii", "note": "Tier-2 support for a remote engineering staff on Windows and macOS."}, {"tier": 1, "co": "Example Schools", "ind": "Education — public school district", "type": "Direct", "title": "Technology Support Technician", "mode": "Onsite — Harborview", "reach": "bus", "ct": "bus · 22 min", "verify": false, "commute": "Route 7 from Old Town, one seat. Work moves between three school sites, all on the same route.", "date": "Posted Oct 31", "pay": "$58,000 – $72,000 a year", "deg": "hs", "degnote": "“High school diploma or GED.”", "src": "Example Schools careers", "url": "https://example.com/careers/technology-support-technician", "note": "Lower pay, but a public-sector pension and summers on a lighter schedule."}, {"tier": 2, "co": "Example Biotech", "ind": "Life sciences — research labs", "type": "Direct", "title": "IT Support Specialist", "mode": "Onsite — Brookfield", "reach": "twoline", "ct": "rail · 35 min", "verify": true, "commute": "Brookfield Line, one seat to Brookfield Center. The campus is either beside the station or a 25-minute bus beyond it.", "date": "Posted Oct 30", "pay": "$24.10 – $29.90 per hour", "deg": "none", "src": "Example Biotech careers", "url": "https://example.com/careers/it-support-specialist", "note": "CHECK: confirm the worksite is within reach of your usual transit route. The posting names Brookfield but not which campus."}, {"tier": 2, "co": "Example Legal", "ind": "Legal — regional law firm", "type": "Direct", "title": "Systems Administrator", "mode": "Hybrid — Millbrook", "reach": "long", "ct": "bus · 50 min", "verify": false, "commute": "Two buses to Millbrook, about 50 minutes. Two days onsite.", "date": "Posted Oct 28", "deg": "equiv", "degnote": "“Bachelor’s or equivalent experience.”", "src": "Example Legal careers", "url": "https://example.com/careers/systems-administrator", "note": "No pay range stated, which Westmark law requires on a posting. Ask before spending time on it."}, {"tier": 3, "co": "Example Manufacturing", "ind": "Manufacturing — industrial equipment", "type": "Contract", "title": "Desktop Technician (6-month contract)", "mode": "Onsite — Harborview, Port District", "reach": "link", "ct": "rail · 15 min", "verify": false, "commute": "Harbor Line to Port District. Onsite every day for the length of the contract.", "date": "Posted Oct 21", "pay": "$26.00 – $30.00 per hour", "deg": "none", "src": "Example Manufacturing careers", "url": "https://example.com/careers/desktop-technician-6-month-contract", "note": "A Windows 11 refresh of 800 PCs. Contract-to-hire is mentioned but not promised."}, {"tier": 1, "co": "Example Health", "ind": "Healthcare — regional hospital system", "type": "Direct", "title": "Service Desk Lead", "mode": "Onsite — Harborview", "reach": "link", "ct": "rail · 18 min", "verify": false, "commute": "Same campus as the endpoint role. Fully onsite, rotating weekends.", "date": "Posted Oct 14", "pay": "$72,000 – $86,000 a year", "deg": "none", "src": "Example Health careers", "url": "https://example.com/careers/service-desk-lead", "note": "Manages a team of eight, with rotating weekend cover."}, {"tier": 1, "co": "Example Bank", "ind": "Banking — community bank", "type": "Direct", "title": "Intune Engineer", "mode": "Hybrid — Harborview", "reach": "walk", "ct": "walk · 9 min", "verify": false, "commute": "Same building as the 365 role. Two days onsite.", "date": "Posted Oct 3", "pay": "$100,000 – $125,000 a year", "deg": "pref", "degnote": "“Degree preferred.”", "src": "Example Bank careers", "url": "https://example.com/careers/intune-engineer", "note": "Filled internally, the recruiter said."}, {"tier": 2, "co": "Example Biotech", "ind": "Life sciences — research labs", "type": "Direct", "title": "Lab Systems Analyst", "mode": "Onsite — Brookfield", "reach": "twoline", "ct": "rail · 35 min", "verify": false, "commute": "Brookfield Line, one seat.", "date": "Posted Sep 29", "pay": "$68,000 – $84,000 a year", "deg": "equiv", "src": "Example Biotech careers", "url": "https://example.com/careers/lab-systems-analyst", "note": "The posting came down before I applied."}]</script>
-<script type="application/json" id="app-derived">{"Example Health::Endpoint Engineer (Intune)": {"added": "2026-10-14", "addedApprox": false, "payLo": 88000, "payHi": 112000, "payUnit": "yearly", "payAssumed": false, "score": 94, "reasons": ["Meets all three must-haves", "Nice-to-haves (6 of 7): Microsoft stack at the centre, target industry, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated, hybrid or remote option"], "quote": "Lead the move of 9,000 devices from on-premises imaging to Autopilot", "review": null, "deal": []}, "Example Fintech::Endpoint Security Analyst": {"added": "2026-10-20", "addedApprox": false, "payLo": 105000, "payHi": 130000, "payUnit": "yearly", "payAssumed": false, "score": 89, "reasons": ["Meets all three must-haves", "Nice-to-haves (5 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, pay top of $95,000 or more, hybrid or remote option"], "quote": "Own device compliance policy across a fully remote workforce", "review": null, "deal": []}, "Example Bank::Microsoft 365 Administrator": {"added": "2026-10-17", "addedApprox": false, "payLo": 95000, "payHi": 120000, "payUnit": "yearly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): Microsoft stack at the centre, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated"], "quote": "Bachelor’s degree in Information Technology required", "review": null, "deal": ["dg"]}, "Example Cloud Co::Desktop Support Engineer II": {"added": "2026-10-23", "addedApprox": false, "payLo": 64688, "payHi": 92768, "payUnit": "hourly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, hybrid or remote option"], "quote": "Support a distributed team of 1,200 engineers on Windows and macOS", "review": null, "deal": []}, "Example Schools::Technology Support Technician": {"added": "2026-10-31", "addedApprox": false, "payLo": 58000, "payHi": 72000, "payUnit": "yearly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): target industry, no degree gate, walk, rail, one bus or remote, strong benefits stated"], "quote": "Imaging and repair for 6,000 student and staff devices", "review": null, "deal": []}, "Example Biotech::IT Support Specialist": {"added": "2026-10-30", "addedApprox": false, "payLo": 50128, "payHi": 62192, "payUnit": "hourly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): Microsoft stack at the centre, target industry, no degree gate, strong benefits stated"], "quote": "Support lab instruments and the Windows PCs that run them", "review": "Brookfield is only partly in reach, and the posting does not say which campus.", "deal": []}, "Example Legal::Systems Administrator": {"added": "2026-10-28", "addedApprox": false, "payLo": null, "payHi": null, "payUnit": "unknown", "payAssumed": false, "score": 71, "reasons": ["Meets all three must-haves", "Nice-to-haves (2 of 7): Microsoft stack at the centre, hybrid or remote option"], "quote": "Administer Windows Server, Active Directory and the document system", "review": null, "deal": []}, "Example Manufacturing::Desktop Technician (6-month contract)": {"added": "2026-10-21", "addedApprox": false, "payLo": 54080, "payHi": 62400, "payUnit": "hourly", "payAssumed": false, "score": 77, "reasons": ["Meets all three must-haves", "Nice-to-haves (3 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote"], "quote": "Refresh 800 shop-floor and office PCs to Windows 11", "review": null, "deal": []}, "Example Health::Service Desk Lead": {"added": "2026-10-14", "addedApprox": false, "payLo": 72000, "payHi": 86000, "payUnit": "yearly", "payAssumed": false, "score": 89, "reasons": ["Meets all three must-haves", "Nice-to-haves (5 of 7): Microsoft stack at the centre, target industry, no degree gate, walk, rail, one bus or remote, strong benefits stated"], "quote": "Supervise a team of eight service desk analysts", "review": null, "deal": ["pm"]}, "Example Bank::Intune Engineer": {"added": "2026-10-03", "addedApprox": false, "payLo": 100000, "payHi": 125000, "payUnit": "yearly", "payAssumed": false, "score": 94, "reasons": ["Meets all three must-haves", "Nice-to-haves (6 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated, hybrid or remote option"], "quote": "Design and run the bank’s Intune configuration", "review": null, "deal": []}, "Example Biotech::Lab Systems Analyst": {"added": "2026-09-29", "addedApprox": false, "payLo": 68000, "payHi": 84000, "payUnit": "yearly", "payAssumed": false, "score": 71, "reasons": ["Meets all three must-haves", "Nice-to-haves (2 of 7): target industry, no degree gate"], "quote": "Validate lab software against regulated procedures", "review": null, "deal": []}}</script>
+<script type="application/json" id="app-state">{"v": 2, "marks": {"Example Health::Endpoint Engineer (Intune)": {"s": "interview", "changed": "2026-10-14", "applied": "2026-10-15", "n": "Recruiter screen Oct 24. Panel interview Nov 5, two hours, with the endpoint team. Bring the Autopilot rollout story."}, "Example Fintech::Endpoint Security Analyst": {"s": "applied", "changed": "2026-10-20", "applied": "2026-10-22", "n": "Applied with the security-focused resume. No reply yet; follow up Nov 5."}, "Example Bank::Microsoft 365 Administrator": {"s": "shortlisted", "changed": "2026-10-17", "applied": "2026-10-18", "n": "Recruiter called Oct 27: shortlisted, degree can be waived with experience. Hiring manager call to be scheduled."}, "Example Cloud Co::Desktop Support Engineer II": {"s": "applied", "changed": "2026-10-23", "applied": "2026-10-24", "n": "Applied Oct 24."}, "Example Schools::Technology Support Technician": {"s": "todo", "changed": "2026-10-31"}, "Example Biotech::IT Support Specialist": {"s": "todo", "changed": "2026-10-30"}, "Example Legal::Systems Administrator": {"s": "todo", "changed": "2026-10-28"}, "Example Manufacturing::Desktop Technician (6-month contract)": {"s": "applied", "changed": "2026-10-21", "applied": "2026-10-21", "n": "Agency submitted me Oct 21."}, "Example Health::Service Desk Lead": {"s": "passed", "changed": "2026-10-14", "n": "Passed: people management and weekends. The endpoint role at the same employer is the better fit.", "from": "todo"}, "Example Bank::Intune Engineer": {"s": "rejected", "changed": "2026-10-03", "applied": "2026-10-04", "n": "Rejected Oct 16: filled internally.", "from": "applied"}, "Example Biotech::Lab Systems Analyst": {"s": "closed", "changed": "2026-09-29", "from": "todo"}, "Example Transit::Client Platform Engineer": {"s": "offer", "changed": "2026-10-30", "applied": "2026-10-07", "n": "Written offer Oct 30. Reply due Nov 6. Ask about the start date and the transit pass."}, "Example Insurance::Software Asset Analyst": {"s": "shortlisted", "changed": "2026-10-31", "applied": "2026-10-28", "n": "Recruiter call went well. Hiring manager call Nov 4, 10 AM."}, "Example University::Classroom Technology Specialist": {"s": "todo", "changed": "2026-11-01"}, "Example Staffing::Intune Migration Specialist (contract)": {"s": "todo", "changed": "2026-10-29"}}, "savedAt": "2026-11-02T22:00:00.000Z"}</script>
+<script type="application/json" id="app-leads">[{"tier": 1, "co": "Example Health", "ind": "Healthcare — regional hospital system", "type": "Direct", "title": "Endpoint Engineer (Intune)", "mode": "Hybrid — Harborview, 3 days onsite", "reach": "link", "ct": "rail · 18 min", "verify": false, "commute": "Harbor Line from Old Town to Medical Center, then a 4-minute walk. Three days onsite, two at home.", "date": "Posted Oct 14", "pay": "$88,000 – $112,000 a year", "deg": "equiv", "degnote": "“Bachelor’s degree or equivalent combination of education and experience.”", "src": "Example Health careers", "url": "https://example.com/careers/endpoint-engineer-intune", "note": "The closest fit on the board. Intune, Autopilot and Windows 11 rollout are the first three duties, and the team is moving 9,000 devices off on-premises imaging this year."}, {"tier": 1, "co": "Example Fintech", "ind": "Financial technology — payments", "type": "Direct", "title": "Endpoint Security Analyst", "mode": "Remote — Westmark", "reach": "remote", "ct": "remote · WM", "verify": false, "commute": "Remote within Westmark, company laptop. One onsite week a year in Harborview.", "date": "Posted Oct 20", "pay": "$105,000 – $130,000 a year", "deg": "none", "src": "Example Fintech careers", "url": "https://example.com/careers/endpoint-security-analyst", "note": "Defender for Endpoint and Intune compliance policies. Less hands-on than the Example Health role, but the pay is the best on the board."}, {"tier": 1, "co": "Example Bank", "ind": "Banking — community bank", "type": "Direct", "title": "Microsoft 365 Administrator", "mode": "Onsite — Harborview, Old Town", "reach": "walk", "ct": "walk · 9 min", "verify": false, "commute": "Nine-minute walk from Old Town. Fully onsite, standard hours.", "date": "Posted Oct 17", "pay": "$94,500 – $121,500 a year", "deg": "hard", "degnote": "“Bachelor’s degree in Information Technology required.” No equivalency clause.", "src": "Example Bank careers", "url": "https://example.com/careers/microsoft-365-administrator", "note": "Exchange Online, Teams and SharePoint administration. The degree line is the only thing in the way, and the recruiter said it is negotiable."}, {"tier": 1, "co": "Example Cloud Co", "ind": "Software — cloud services", "type": "Direct", "title": "Desktop Support Engineer II", "mode": "Remote (US)", "reach": "usremote", "ct": "remote · US", "verify": false, "commute": "Remote anywhere in the US. Pacific hours, no on-call.", "date": "Posted Oct 23", "pay": "$31.10 – $44.60 per hour", "deg": "pref", "degnote": "“Degree preferred.”", "src": "Example Cloud Co careers", "url": "https://example.com/careers/desktop-support-engineer-ii", "note": "Tier-2 support for a remote engineering staff on Windows and macOS."}, {"tier": 1, "co": "Example Schools", "ind": "Education — public school district", "type": "Direct", "title": "Technology Support Technician", "mode": "Onsite — Harborview", "reach": "bus", "ct": "bus · 22 min", "verify": false, "commute": "Route 7 from Old Town, one seat. Work moves between three school sites, all on the same route.", "date": "Posted Oct 31", "pay": "$58,000 – $72,000 a year", "deg": "hs", "degnote": "“High school diploma or GED.”", "src": "Example Schools careers", "url": "https://example.com/careers/technology-support-technician", "note": "Lower pay, but a public-sector pension and summers on a lighter schedule."}, {"tier": 2, "co": "Example Biotech", "ind": "Life sciences — research labs", "type": "Direct", "title": "IT Support Specialist", "mode": "Onsite — Brookfield", "reach": "twoline", "ct": "rail · 35 min", "verify": true, "commute": "Brookfield Line, one seat to Brookfield Center. The campus is either beside the station or a 25-minute bus beyond it.", "date": "Posted Oct 30", "pay": "$24.10 – $29.90 per hour", "deg": "none", "src": "Example Biotech careers", "url": "https://example.com/careers/it-support-specialist", "note": "CHECK: confirm the worksite is within reach of your usual transit route. The posting names Brookfield but not which campus."}, {"tier": 2, "co": "Example Legal", "ind": "Legal — regional law firm", "type": "Direct", "title": "Systems Administrator", "mode": "Hybrid — Millbrook", "reach": "long", "ct": "bus · 50 min", "verify": false, "commute": "Two buses to Millbrook, about 50 minutes. Two days onsite.", "date": "Posted Oct 28", "deg": "equiv", "degnote": "“Bachelor’s or equivalent experience.”", "src": "Example Legal careers", "url": "https://example.com/careers/systems-administrator", "note": "No pay range stated, which Westmark law requires on a posting. Ask before spending time on it."}, {"tier": 3, "co": "Example Manufacturing", "ind": "Manufacturing — industrial equipment", "type": "Contract", "title": "Desktop Technician (6-month contract)", "mode": "Onsite — Harborview, Port District", "reach": "link", "ct": "rail · 15 min", "verify": false, "commute": "Harbor Line to Port District. Onsite every day for the length of the contract.", "date": "Posted Oct 21", "pay": "$26.15 – $30.35 per hour", "deg": "none", "src": "Example Manufacturing careers", "url": "https://example.com/careers/desktop-technician-6-month-contract", "note": "A Windows 11 refresh of 800 PCs. Contract-to-hire is mentioned but not promised."}, {"tier": 1, "co": "Example Health", "ind": "Healthcare — regional hospital system", "type": "Direct", "title": "Service Desk Lead", "mode": "Onsite — Harborview", "reach": "link", "ct": "rail · 18 min", "verify": false, "commute": "Same campus as the endpoint role. Fully onsite, rotating weekends.", "date": "Posted Oct 14", "pay": "$72,000 – $86,000 a year", "deg": "none", "src": "Example Health careers", "url": "https://example.com/careers/service-desk-lead", "note": "Manages a team of eight, with rotating weekend cover."}, {"tier": 1, "co": "Example Bank", "ind": "Banking — community bank", "type": "Direct", "title": "Intune Engineer", "mode": "Hybrid — Harborview", "reach": "walk", "ct": "walk · 9 min", "verify": false, "commute": "Same building as the 365 role. Two days onsite.", "date": "Posted Oct 3", "pay": "$100,000 – $125,000 a year", "deg": "pref", "degnote": "“Degree preferred.”", "src": "Example Bank careers", "url": "https://example.com/careers/intune-engineer", "note": "Filled internally, the recruiter said."}, {"tier": 2, "co": "Example Biotech", "ind": "Life sciences — research labs", "type": "Direct", "title": "Lab Systems Analyst", "mode": "Onsite — Brookfield", "reach": "twoline", "ct": "rail · 35 min", "verify": false, "commute": "Brookfield Line, one seat.", "date": "Posted Sep 29", "pay": "$68,000 – $84,000 a year", "deg": "equiv", "src": "Example Biotech careers", "url": "https://example.com/careers/lab-systems-analyst", "note": "The posting came down before I applied."}, {"tier": 1, "co": "Example Transit", "ind": "Public transit — regional agency", "type": "Direct", "title": "Client Platform Engineer", "mode": "Hybrid — Harborview", "reach": "link", "ct": "rail · 12 min", "verify": false, "commute": "Harbor Line, two stops. Two days onsite.", "date": "Posted Oct 6", "pay": "$97,500 – $118,500 a year", "deg": "equiv", "src": "Example Transit careers", "url": "https://example.com/careers/client-platform-engineer", "note": "Owns Intune and Autopilot for 2,300 staff devices. A small team, and the manager answers email the same day.", "degnote": "“Bachelor’s degree or four more years of relevant experience.”"}, {"tier": 1, "co": "Example Insurance", "ind": "Insurance — regional carrier", "type": "Direct", "title": "Software Asset Analyst", "mode": "Hybrid — Harborview", "reach": "link", "ct": "rail · 15 min", "verify": false, "commute": "Harbor Line to Port District, then a 5-minute walk. Three days onsite.", "date": "Posted Oct 27", "pay": "$83,500 – $101,500 a year", "deg": "pref", "src": "Example Insurance careers", "url": "https://example.com/careers/software-asset-analyst", "note": "Licence positions, renewals and audit answers for a 1,700-seat Microsoft agreement.", "degnote": "“Degree preferred.”", "sam": true}, {"tier": 1, "co": "Example University", "ind": "Education — public university", "type": "Direct", "title": "Classroom Technology Specialist", "mode": "Onsite — Harborview", "reach": "bus", "ct": "bus · 16 min", "verify": false, "commute": "Route 4 from Old Town, one seat.", "date": "Posted Nov 1", "pay": "$27.40 – $33.20 per hour", "deg": "hs", "src": "Example University careers", "url": "https://example.com/careers/classroom-technology-specialist", "note": "Supports teaching rooms and their PCs. Applications close Nov 14.", "degnote": "“High school diploma or GED.”"}, {"tier": 3, "co": "Example Staffing", "ind": "Staffing — IT contracts", "type": "Contract", "title": "Intune Migration Specialist (contract)", "mode": "Remote (US)", "reach": "usremote", "ct": "remote · US", "verify": false, "commute": "Remote for the length of the contract, company laptop.", "date": "Posted Oct 29", "pay": "$48.00 – $57.00 per hour", "deg": "none", "src": "Example Staffing careers", "url": "https://example.com/careers/intune-migration-specialist-contract", "note": "Four months, moving devices from an older management tool to Intune for one client."}]</script>
+<script type="application/json" id="app-derived">{"Example Health::Endpoint Engineer (Intune)": {"added": "2026-10-14", "addedApprox": false, "payLo": 88000, "payHi": 112000, "payUnit": "yearly", "payAssumed": false, "score": 94, "reasons": ["Meets all three must-haves", "Nice-to-haves (6 of 7): Microsoft stack at the centre, target industry, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated, hybrid or remote option"], "quote": "Lead the move of 9,000 devices from on-premises imaging to Autopilot", "review": null, "deal": []}, "Example Fintech::Endpoint Security Analyst": {"added": "2026-10-20", "addedApprox": false, "payLo": 105000, "payHi": 130000, "payUnit": "yearly", "payAssumed": false, "score": 89, "reasons": ["Meets all three must-haves", "Nice-to-haves (5 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, pay top of $95,000 or more, hybrid or remote option"], "quote": "Own device compliance policy across a fully remote workforce", "review": null, "deal": []}, "Example Bank::Microsoft 365 Administrator": {"added": "2026-10-17", "addedApprox": false, "payLo": 94500, "payHi": 121500, "payUnit": "yearly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): Microsoft stack at the centre, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated"], "quote": "Bachelor’s degree in Information Technology required", "review": null, "deal": ["dg"]}, "Example Cloud Co::Desktop Support Engineer II": {"added": "2026-10-23", "addedApprox": false, "payLo": 64688, "payHi": 92768, "payUnit": "hourly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, hybrid or remote option"], "quote": "Support a distributed team of 1,200 engineers on Windows and macOS", "review": null, "deal": []}, "Example Schools::Technology Support Technician": {"added": "2026-10-31", "addedApprox": false, "payLo": 58000, "payHi": 72000, "payUnit": "yearly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): target industry, no degree gate, walk, rail, one bus or remote, strong benefits stated"], "quote": "Imaging and repair for 6,000 student and staff devices", "review": null, "deal": []}, "Example Biotech::IT Support Specialist": {"added": "2026-10-30", "addedApprox": false, "payLo": 50128, "payHi": 62192, "payUnit": "hourly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): Microsoft stack at the centre, target industry, no degree gate, strong benefits stated"], "quote": "Support lab instruments and the Windows PCs that run them", "review": "Brookfield is only partly in reach, and the posting does not say which campus.", "deal": []}, "Example Legal::Systems Administrator": {"added": "2026-10-28", "addedApprox": false, "payLo": null, "payHi": null, "payUnit": "unknown", "payAssumed": false, "score": 71, "reasons": ["Meets all three must-haves", "Nice-to-haves (2 of 7): Microsoft stack at the centre, hybrid or remote option"], "quote": "Administer Windows Server, Active Directory and the document system", "review": null, "deal": []}, "Example Manufacturing::Desktop Technician (6-month contract)": {"added": "2026-10-21", "addedApprox": false, "payLo": 54392, "payHi": 63128, "payUnit": "hourly", "payAssumed": false, "score": 77, "reasons": ["Meets all three must-haves", "Nice-to-haves (3 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote"], "quote": "Refresh 800 shop-floor and office PCs to Windows 11", "review": null, "deal": []}, "Example Health::Service Desk Lead": {"added": "2026-10-14", "addedApprox": false, "payLo": 72000, "payHi": 86000, "payUnit": "yearly", "payAssumed": false, "score": 89, "reasons": ["Meets all three must-haves", "Nice-to-haves (5 of 7): Microsoft stack at the centre, target industry, no degree gate, walk, rail, one bus or remote, strong benefits stated"], "quote": "Supervise a team of eight service desk analysts", "review": null, "deal": ["pm"]}, "Example Bank::Intune Engineer": {"added": "2026-10-03", "addedApprox": false, "payLo": 100000, "payHi": 125000, "payUnit": "yearly", "payAssumed": false, "score": 94, "reasons": ["Meets all three must-haves", "Nice-to-haves (6 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated, hybrid or remote option"], "quote": "Design and run the bank’s Intune configuration", "review": null, "deal": []}, "Example Biotech::Lab Systems Analyst": {"added": "2026-09-29", "addedApprox": false, "payLo": 68000, "payHi": 84000, "payUnit": "yearly", "payAssumed": false, "score": 71, "reasons": ["Meets all three must-haves", "Nice-to-haves (2 of 7): target industry, no degree gate"], "quote": "Validate lab software against regulated procedures", "review": null, "deal": []}, "Example Transit::Client Platform Engineer": {"added": "2026-10-06", "addedApprox": false, "payLo": 97500, "payHi": 118500, "payUnit": "yearly", "payAssumed": false, "score": 94, "reasons": ["Meets all three must-haves", "Nice-to-haves (6 of 7): Microsoft stack at the centre, target industry, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated, hybrid or remote option"], "quote": "Own the Windows device platform from enrolment to retirement", "review": null, "deal": []}, "Example Insurance::Software Asset Analyst": {"added": "2026-10-28", "addedApprox": false, "payLo": 83500, "payHi": 101500, "payUnit": "yearly", "payAssumed": false, "score": 100, "reasons": ["Meets all three must-haves", "Nice-to-haves (7 of 7): Microsoft stack at the centre, target industry, no degree gate, walk, rail, one bus or remote, pay top of $95,000 or more, strong benefits stated, hybrid or remote option"], "quote": "Maintain the effective licence position for all Microsoft products", "review": null, "deal": []}, "Example University::Classroom Technology Specialist": {"added": "2026-11-01", "addedApprox": false, "payLo": 56992, "payHi": 69056, "payUnit": "hourly", "payAssumed": false, "score": 83, "reasons": ["Meets all three must-haves", "Nice-to-haves (4 of 7): target industry, no degree gate, walk, rail, one bus or remote, strong benefits stated"], "quote": "Keep 140 teaching rooms running during the term", "review": null, "deal": []}, "Example Staffing::Intune Migration Specialist (contract)": {"added": "2026-10-29", "addedApprox": false, "payLo": 99840, "payHi": 118560, "payUnit": "hourly", "payAssumed": false, "score": 89, "reasons": ["Meets all three must-haves", "Nice-to-haves (5 of 7): Microsoft stack at the centre, no degree gate, walk, rail, one bus or remote, pay top of $95,000 or more, hybrid or remote option"], "quote": "Migrate 3,400 devices to Intune by the end of the first quarter", "review": null, "deal": []}}</script>
+<script type="application/gzip-base64" id="app-archive">H4sIAAAAAAAC/7WXzW7bRhDHX2Ug5NAAoixS3745aVoXiBsjdpFDkMOKHIpbkbvM7tKKEBjoO7Tv0nsfpU/SmaUkU7ZlSU56I3eX+/Gf+f13+LWFyhmJtnUKH7+2chQJPX1tOYmGHsI2tGJND603X0RR5ggXmEjRomapeGTLv8O/f/wFuY5FDlOjRRIL6+h7GuWWJfKwH6XB2PkW6fK6Ce3c6RLeqJlUWA8vdOL73ikrHfppz4WZanMjccEDDIo44xELkc+5gSZdvcE/f0PYh0Iqbr9BI9Ml9aUit+iPURSV87N/4NGp0QW8yxO41gvV4U8SUXdfatp9AmfVDMKQO0rBE7VejPrtQbdLu/oTXkzCdpeeBSxR+K0nOONBSivkV2viB7JBLAwd1HJ/ZXLuz5wr7enJCdbjOrTLk9Wok6QWKMCGQErXe7ygPeZLULiwRtNBLkRsO61bllCYuQ8hh5T0+p10x8RLlQk1Qx+1qBsNg+4k6EbcIcoyl82OcRD2/Grc9JM2BWAhZO5VYt24ef3RrT+7kTdYZ45IkntT1Wtw81lZGv2lERRS9i2n16hPwtbv55LeJ2F3/f6bkj7ErHO+XIXjzNqq8MusZ7KxNqzMaFRnidXK5zQlKDoLIs/BZaQrFJV1QSZu0IfhVxlj4HTdAD/0QKcwenkKSgMFlMfPKCvawAnWBkMitIEiDNPKgjZgsNDcbZ3RagZTVJhKWs46waJ/ohU+V6uQXVVlqY2DHqXNJm4U75Kyss4Jgz7NafUqz72sgpPk46dbEvkQOF8bSjMHJJlWDUZfCTWXtD3GKa6HVOshTwD6RiWllsrBWUJQSTqjcHoL0/Pl1MjkKUxzqRqYsn6MadQ9BNN6SnhLyV+LblG4naROmqSOazprUsee2gek4udK3jyCalPEI4nFlWKBuK/YmtuNpkIlUAoXZxyYlI7Z75J3ChVn+ByQo3AHyHWHB/k9B4XkchlLGWvaAe0EfdA6cJ3hEuJMW+rUBbLeC+kymK6SB7+UFCtUMW7ZwGaG/UYQdfcbwfgO/NoIxoNnGsGk/y1GMFwbwYWMjbY6dcx0PAfhvH4xX5u0nBNmho50TGg2s9xrFLRl4EuPZn8xGfgkpd5Cm50m0oaspmwzC+jSMb1b7nLJueSzigKbylllkBzshk5laXfN7HqG00QPnOYMSZVSxNiwmU1bbTTkbCSAcnaPzfxyDdcYZ0rGUqj2OjNtJlO3oyR4RdY5TyXmyZbXuIUmu8GHdtMbH2I3d7MeaDnRoGk50aAzXDlOL+yMu0C4QKarpuVk9hG/uZPtOLORLnAb3YJatmAj29pwrhpytqEHlxeUfyRHouQsc485TSms3eEzxPBwYyeXftzpVsC2rMHpRB/gCoP9rjDoRf1xwxWGw7Df33YFVvqQ8iD8FleIdpUHh9z/H7SZN73XC8ZschtrWUypoptWMk/Ib79LPfCzKOpzrAi9Ih9bUPp4imbcSTutEqn3IHqOeQlcr1OdqcQMjywCyAPvoGRD5Er9ICbfa3qA0dMsXmEJvSaKk+iuTg+7k6MKdS/ZkSRmJE/A1XpQ3MmzBvAtRYkSDByKgtMnJRSOxI7q9P4D7ErUvN96xYJ89mj2aNrefvYm0XZpToI+tzYfT74FvsEza/P/7crlyPobl+5ZzGmF7SA/RXCrLFo7KO49oPjKiTRdWcIa5FWTp44uUDIUqjXj7bv29arx3l93mesl50vj1qUfn6Cg0dlmopfH/Y0/XuaHgyPL/F10b9X2Ua8zWMEdjfjxkYt2B9wb2Y79EV9r1rxxV5IFcUPmDfSi5JQzmBq02WO4x7nejXvUP57l8IDquj8ej5ssD0bRfZQPvUe/z2/2nur6KNK34azzHIZEe+6DQZvjtSz9bFWG1k+5NN5zy366/Q/SaOc9IBMAAA==</script>
 <script id="app-js">
 (function(){
 "use strict";
@@ -434,14 +373,21 @@ if(!STATE.marks) STATE.marks = {};
 
 var LS_KEY = "example-jobboard-v2";
 var UI_KEY = "example-jobboard-ui-v2";
-var UI = {filters:[], hidden:[], sort:"added", stage:"", q:"", ended:false};
+var UI = {filters:[], hidden:[], sort:"added", stage:"", q:"", ended:false, archived:false};
 try{ var savedUI = JSON.parse(localStorage.getItem(UI_KEY) || "null"); if(savedUI) UI = Object.assign(UI, savedUI); }catch(e){}
 function saveUI(){ try{ localStorage.setItem(UI_KEY, JSON.stringify(UI)); }catch(e){} }
 try{
+  /* Only leads on the board may carry a mark. Ended leads archived to
+     Sweeps\board-archive.json are gone from LEADS; without this guard a cached
+     copy would merge their marks back in, because a missing mark counts as older. */
+  var ONBOARD = {};
+  LEADS.forEach(function(l){ ONBOARD[keyOf(l)] = 1; });
+  Object.keys(STATE.marks).forEach(function(k){ if(!ONBOARD[k]) delete STATE.marks[k]; });
   var local = JSON.parse(localStorage.getItem(LS_KEY) || "null");
   if(local && local.marks){
     var localNewer = !STATE.savedAt || (local.savedAt||"") > STATE.savedAt;
     Object.keys(local.marks).forEach(function(k){
+      if(!ONBOARD[k]) return;
       if(!STATE.marks[k] || localNewer) STATE.marks[k] = local.marks[k];
     });
   }
@@ -464,6 +410,23 @@ var ENDED = [
 ];
 var LEGACY = {nomatch:"passed", notsel:"rejected"};
 function isEnded(s){ return s === "passed" || s === "rejected" || s === "closed"; }
+/* Stage marks are drawn, not typed: Figtree has no such characters, and the
+   font a device falls back to can cut them off. */
+var MARK_SVG = {
+  todo:        '<circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  applied:     '<circle cx="6" cy="6" r="5" fill="currentColor"/>',
+  shortlisted: '<path d="M6 .6 11.4 6 6 11.4 .6 6z" fill="currentColor"/>',
+  interview:   '<path d="M6 1 11.4 10.8H.6z" fill="currentColor"/>',
+  offer:       '<path d="M6 .5 7.7 4.1l3.9.5-2.9 2.7.8 3.9L6 9.3l-3.5 1.9.8-3.9L.4 4.6l3.9-.5z" fill="currentColor"/>',
+  passed:      '<path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  rejected:    '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M2.9 9.1l6.2-6.2" stroke="currentColor" stroke-width="1.7"/>',
+  closed:      '<rect x="1.3" y="1.3" width="9.4" height="9.4" rx="1" fill="currentColor"/>'
+};
+MARK_SVG.ended = MARK_SVG.passed;
+function markSVG(k){ return '<svg class="mark" viewBox="0 0 12 12" aria-hidden="true">' + (MARK_SVG[k] || "") + '</svg>'; }
+function stageBadge(k){
+  return '<span class="stagebadge" data-stage="' + esc(k) + '">' + markSVG(k) + esc(stageLabel(k)) + '</span>';
+}
 function stageLabel(k){
   var all = TRACK.concat(ENDED);
   for(var i = 0; i < all.length; i++) if(all[i].k === k) return all[i].label;
@@ -493,7 +456,7 @@ var TIERS = [
        note:"W-2 contract and agency work in Harborview. Agencies fill faster than direct employers, so call even when the posting is a little junior."}
 ];
 
-var MIN_PAY = 70000;      // the working floor; the target is higher
+var MIN_PAY = 70000;      // the pay floor: a range meets it when its top does
 var STRONG  = 83;         // strong_match_threshold: four of the seven nice-to-haves
 
 var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -513,11 +476,13 @@ function money(n){ return n == null ? "" : "$" + Math.round(n).toLocaleString("e
 
 function keyOf(l){ return l.co + "::" + l.title; }
 function markOf(l){
+  if(l._arch) return l._m;
   var k = keyOf(l);
   if(!STATE.marks[k]) STATE.marks[k] = {s:"todo"};
   return STATE.marks[k];
 }
-function D(l){ return DERIVED[keyOf(l)] || {}; }
+function D(l){ return l._arch ? l._d : (DERIVED[keyOf(l)] || {}); }
+function cardKey(l){ return (l._arch ? "arch::" : "") + keyOf(l); }
 
 /* ---------- posted this week ----------
    Worked out on every load, never stored: a saved yes/no goes stale the day
@@ -589,11 +554,30 @@ function base(l, f){
 }
 function edited(l, f){ var m = markOf(l); return !!(m.o && Object.prototype.hasOwnProperty.call(m.o, f)); }
 function eff(l, f){ return edited(l, f) ? markOf(l).o[f] : base(l, f); }
+/* NEEDS REVIEW is cleared through the same override the Edit panel writes
+   (m.o.review = false), so Revert in the Edit panel can bring it back. There
+   is a Clear button, and it clears itself when a note is written or
+   the tracking stage changes. Returns true when it changed anything. */
+function clearReview(l, m){
+  if(!eff(l, "review")) return false;
+  if(base(l, "review")){ if(!m.o) m.o = {}; m.o.review = false; }
+  else if(m.o){ delete m.o.review; if(!Object.keys(m.o).length) delete m.o; }
+  return true;
+}
 
 /* ---------- self-publishing ---------- */
 var artifactNs = null, wantPublish = false, saveTimer = null, publishing = false;
 
+/* The line above the title: when the board was last saved, in local time.
+   The year shows only when it isn't this year. */
+function savedLine(){
+  var d = new Date(STATE.savedAt || "");
+  if(isNaN(d)) return "not saved yet";
+  return "last saved " + MONTHS[d.getMonth()] + " " + d.getDate() + (d.getFullYear() === new Date().getFullYear() ? "" : ", " + d.getFullYear());
+}
 function setSave(s, text){
+  var on = document.getElementById("savedon");
+  if(on && s === "saved") on.textContent = savedLine();
   var el = document.getElementById("savestate");
   if(!el) return;
   el.setAttribute("data-s", s);
@@ -616,15 +600,23 @@ function buildDoc(){
     + '<title>Example Job Board<\/title>\n'
     + '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
     + '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">\n'
+    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">\n'
     + '<style id="app-css">' + css + '<\/style>\n'
     + '<\/head>\n<body>\n'
     + '<div id="root"><\/div>\n'
     + jsonIsland("app-state", STATE) + '\n'
     + '<script type="application/json" id="app-leads">' + leads + '<\/script>\n'
     + '<script type="application/json" id="app-derived">' + derived + '<\/script>\n'
+    + archiveIsland()
     + '<script id="app-js">' + js + '<\/script>\n'
     + '<\/body>\n<\/html>';
+}
+
+/* The archive island is copied through unchanged on every save. */
+function archiveIsland(){
+  var el = document.getElementById("app-archive");
+  if(!el) return "";
+  return '<script type="application/gzip-base64" id="app-archive">' + el.textContent.replace(/[^A-Za-z0-9+\/=]/g, "") + '<\/script>\n';
 }
 
 function cacheLocal(){
@@ -670,6 +662,8 @@ if(window.claude && typeof window.claude.use === "function"){
   }).catch(function(){});
 }
 window.addEventListener("beforeunload", function(){ if(wantPublish) flush(); });
+var fitTimer = null;
+window.addEventListener("resize", function(){ clearTimeout(fitTimer); fitTimer = setTimeout(function(){ fitNotes(); syncHead(true); }, 150); });
 
 /* ---------- render ---------- */
 var openEdit = {};      // card keys whose edit panel is open (not saved)
@@ -688,62 +682,118 @@ function stampFor(l, m){
   return parts.join(" · ");
 }
 
-function scoreTags(l){
-  var s = eff(l, "score"), out = [];
-  if(s != null) out.push('<span class="tag score' + (edited(l,"score") ? ' is-edited' : '') + '">Score ' + esc(s) + '</span>');
-  if(s != null && s >= STRONG) out.push('<span class="tag strong">Strong match</span>');
-  if(eff(l, "review")) out.push('<span class="tag review">Needs review</span><button type="button" class="linkbtn" data-act="edit">Edit to review</button>');
-  (D(l).deal || []).forEach(function(c){
-    var t = {dl:"Licence required", pm:"People management", cl:"Clearance", dg:"Hard degree gate", xs:"Won’t hire WM", xa:"Excluded area"}[c];
-    if(t) out.push('<span class="tag deal" title="Deal-breaker noted">' + esc(t) + '</span>');
-  });
-  return out.join("");
+var EDIT_GROUPS = [
+  {h:"Pay",      f:["payLo","payHi","payUnit"]},
+  {h:"Role",     f:["arrangement","degree","licence"]},
+  {h:"Score",    f:["score","review"]},
+  {h:"Tracking", f:["applied"]},
+  {h:"Counts for these filters", f:["f_core","f_contract","f_asset"], wide:true}
+];
+var EDIT_SHORT = {payLo:"Annual low", payHi:"Annual high", payUnit:"Unit", f_core:"Harborview proper", f_contract:"Contract & part-time", f_asset:"Asset & licensing"};
+var editSeq = 0;
+function editHTML(l, m){
+  function revertBtn(fd, label){
+    return edited(l, fd.f) ? '<button type="button" class="revert" data-act="revert" data-field="' + fd.f + '" aria-label="Revert ' + esc(label) + ' to Claude’s value">Edited · Revert</button>' : '';
+  }
+  var groups = EDIT_GROUPS.map(function(g){
+    var fields = "", toggles = "";
+    g.f.forEach(function(name){
+      var id = "ed" + (++editSeq);
+      if(name === "applied"){
+        fields += '<div class="edfield"><label for="' + id + '">Date applied</label><input id="' + id + '" type="date" name="applied" value="' + esc(m.applied || "") + '"></div>';
+        return;
+      }
+      var fd = FIELDS.filter(function(x){ return x.f === name; })[0], v = eff(l, name), label = EDIT_SHORT[name] || fd.label;
+      if(fd.type === "bool"){
+        toggles += '<span class="edtoggle"><label><input type="checkbox" name="' + name + '"' + (v ? ' checked' : '') + '><span>' + esc(label) + '</span></label>' + revertBtn(fd, label) + '</span>';
+      }else{
+        fields += '<div class="edfield"><label for="' + id + '">' + esc(label) + '</label>'
+          + (fd.type === "number"
+            ? '<input id="' + id + '" type="number" name="' + name + '" value="' + (v == null ? "" : esc(v)) + '" inputmode="numeric">'
+            : '<select id="' + id + '" name="' + name + '">' + fd.opts.map(function(o){ return '<option value="' + o + '"' + (v === o ? ' selected' : '') + '>' + o.charAt(0).toUpperCase() + o.slice(1) + '</option>'; }).join("") + '</select>')
+          + revertBtn(fd, label) + '</div>';
+      }
+    });
+    return '<div class="edgroup" role="group" aria-label="' + esc(g.h) + '"' + (g.wide ? ' style="grid-column:1/-1"' : '') + '><h5>' + esc(g.h) + '</h5>'
+      + (fields ? '<div class="edfields">' + fields + '</div>' : '') + (toggles ? '<div class="edtoggles">' + toggles + '</div>' : '') + '</div>';
+  }).join("");
+  return '<div class="editpanel"><div class="edhead"><h4>Edit lead</h4><p>Your edits override Claude’s values and can be reverted. Company, title, location, link and posting text stay as published.</p></div>'
+    + '<div class="edbody">' + groups + '</div>'
+    + '<div class="eacts"><button type="button" class="ebtn" data-act="ecancel">Cancel</button><button type="button" class="ebtn primary" data-act="esave">Save</button></div></div>';
 }
 
-function editHTML(l, m){
-  var rows = FIELDS.map(function(fd){
-    var v = eff(l, fd.f), input;
-    if(fd.type === "number"){
-      input = '<input type="number" name="' + fd.f + '" value="' + (v == null ? "" : esc(v)) + '" inputmode="numeric">';
-    }else if(fd.type === "select"){
-      input = '<select name="' + fd.f + '">' + fd.opts.map(function(o){
-        return '<option value="' + o + '"' + (v === o ? ' selected' : '') + '>' + o + '</option>';
-      }).join("") + '</select>';
-    }else{
-      input = '<input type="checkbox" name="' + fd.f + '"' + (v ? ' checked' : '') + '>';
-    }
-    return '<label class="erow"><span class="elab">' + esc(fd.label)
-      + (edited(l, fd.f) ? ' <em class="edmark">edited</em>' : '') + '</span>' + input
-      + (edited(l, fd.f) ? '<button type="button" class="linkbtn" data-act="revert" data-field="' + fd.f + '">Revert</button>' : '<span></span>')
-      + '</label>';
-  }).join("");
-  rows += '<label class="erow"><span class="elab">Date applied</span><input type="date" name="applied" value="' + esc(m.applied || "") + '"><span></span></label>';
-  return '<div class="editpanel"><p class="ehint">Company, title, location, link and posting text stay as published. Edits here override Claude’s values and can be reverted.</p>'
-    + rows
-    + '<div class="eacts"><button type="button" class="ebtn primary" data-act="esave">Save</button><button type="button" class="ebtn" data-act="ecancel">Cancel</button></div></div>';
-}
+var openMore = {};      // card keys whose More is open (not saved)
 
 function cardHTML(l){
-  var m = markOf(l), d = D(l), key = keyOf(l);
+  var arch = !!l._arch, m = markOf(l), d = D(l), key = cardKey(l);
   var dateClass = l.urgent ? "tag check" : (postedThisWeek(l) ? "tag fresh" : "tag");
   var unit = eff(l, "payUnit");
   var assumed = d.payAssumed && !edited(l, "payUnit") && unit !== "unknown";
+  var score = eff(l, "score");
+  var review = !arch && eff(l, "review");
+  var ended = isEnded(m.s);
+
   var tags = [
-    '<span class="tag mode">' + esc(l.mode) + '</span>',
-    l.type ? '<span class="tag type">' + esc(l.type) + '</span>' : '',
-    '<span class="tag">' + esc(REACH_LABEL[l.reach]) + '</span>',
-    '<span class="' + dateClass + '">' + esc(l.date) + '</span>',
+    score != null && score >= STRONG ? '<span class="tag strong">Strong match</span>' : '',
+    review ? '<span class="reviewgrp"><span class="tag review">Needs review</span><button type="button" data-act="clearreview" title="Mark this lead as reviewed">Clear</button><button type="button" data-act="edit">Edit to review</button></span>' : '',
     l.verify ? '<span class="tag check">Verify before applying</span>' : '',
-    l.pay ? '<span class="tag pay">' + esc(l.pay) + '</span>' : '',
-    assumed ? '<span class="tag assumed" title="Unit not stated; inferred from the size of the figures">assumed ' + esc(unit) + '</span>' : '',
+    (d.deal || []).map(function(c){
+      var t = {dl:"Licence required", pm:"People management", cl:"Clearance", dg:"Hard degree gate", wm:"Won’t hire WM", xa:"Excluded area"}[c];
+      return t ? '<span class="tag deal" title="Deal-breaker noted">' + esc(t) + '</span>' : '';
+    }).join(""),
+    l.type ? '<span class="tag type">' + esc(l.type) + '</span>' : '',
+    REACH_LABEL[l.reach] ? '<span class="tag reach">' + esc(REACH_LABEL[l.reach]) + '</span>' : '',
+    l.date ? '<span class="' + dateClass + '">' + esc(l.date) + '</span>' : '',
     (DEG_LABEL[l.deg]
       ? '<span class="tag deg ' + DEG_LABEL[l.deg][1] + '"'
           + (l.degnote ? ' title="' + esc(l.degnote) + '"' : '')
           + '>' + DEG_LABEL[l.deg][0] + '</span>'
-      : '')
+      : ''),
+    assumed ? '<span class="tag assumed" title="Unit not stated; inferred from the size of the figures">assumed ' + esc(unit) + '</span>' : ''
   ].join("");
 
-  var ended = isEnded(m.s);
+  var keyrow = '<div class="keyrow">'
+    + (l.pay ? '<span class="pay">' + esc(l.pay) + '</span>' : '<span class="pay none">Pay not stated</span>')
+    + (l.mode ? '<span class="mode">' + esc(l.mode) + '</span>' : '')
+    + (score != null ? '<span class="score' + (edited(l, "score") ? ' is-edited' : '') + '">Score ' + esc(score) + '</span>' : '')
+    + '</div>';
+
+  var why = (d.reasons || []).map(function(r){ return '<li>' + esc(r) + '</li>'; }).join("")
+    + (d.quote ? '<li class="quote">“' + esc(d.quote) + '”</li>' : '')
+    + (review && d.review ? '<li class="rv">Needs review: ' + esc(d.review) + '</li>' : '');
+  var open = !!openMore[key];
+  var extras = (l.degnote ? '<p class="note degnote">' + esc(l.degnote) + '</p>' : '')
+    + (why ? '<details class="why"><summary>Why this score</summary><ul>' + why + '</ul></details>' : '')
+    + (arch && m.n && String(m.n).trim() ? '<p class="note mine"><b>Your note:</b> ' + esc(m.n) + '</p>' : '')
+    + (arch ? '<p class="stamp">' + esc([
+        d.added ? "Added " + (d.addedApprox ? "~" : "") + pretty(d.added) : "",
+        m.applied ? "Applied " + pretty(m.applied) : "",
+        m.changed ? stageLabel(m.s) + " " + pretty(m.changed) : ""
+      ].filter(Boolean).join(" · ")) + '</p>' : '');
+  var body = (l.note ? '<p class="note' + (open ? '' : ' clamp') + '">' + esc(l.note) + '</p>' : '')
+    + (extras ? '<div class="moreinfo"' + (open ? '' : ' hidden') + '>' + extras + '</div>' : '')
+    + (l.note || extras
+        ? '<button type="button" class="linkbtn morebtn" data-act="more" data-extra="' + (extras ? 1 : 0) + '" aria-expanded="' + open + '">' + (open ? 'Less' : 'More') + '</button>'
+        : '');
+
+  var head = '<div class="leadhead"><div>'
+      + '<p class="co">' + esc(l.co) + (l.ind ? ' <span class="ind">&middot; ' + esc(l.ind) + '</span>' : '') + '</p>'
+      + '<h3>' + (l.url ? '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.title) + '</a>' : esc(l.title)) + '</h3>'
+    + '</div>'
+    + (arch ? '<span class="badges"><span class="stagebadge arch">▤ Archived</span>' + stageBadge(m.s) + '</span>' : stageBadge(m.s))
+    + '</div>';
+
+  var open0 = '<article class="lead' + (ended ? ' ended' : '') + (arch ? ' archived' : '') + '" data-reach="' + esc(l.reach) + '" data-stage="' + esc(m.s) +
+      '" data-q="' + esc(((l.co||"")+" "+(l.title||"")+" "+(l.ind||"")+" "+(l.src||"")+" "+(l.mode||"")).toLowerCase()) +
+      '" data-key="' + esc(key) + '"' + (arch ? ' data-arch="1"' : '') + '>';
+  var commute = (l.ct || l.commute) ? '<p class="commute"><span class="ct">' + esc(l.ct) + '</span><span>' + esc(l.commute) + '</span></p>' : '';
+
+  if(arch){
+    return open0 + head + keyrow + (tags ? '<div class="tags">' + tags + '</div>' : '') + commute + body
+      + (l.url ? '<div class="track"><a class="srclink" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.src) + ' &rarr;</a></div>' : '')
+      + '</article>';
+  }
+
   var trackBtns = TRACK.map(function(s){
     return '<button type="button" data-act="stage" data-stage="' + s.k + '" aria-pressed="' +
       (m.s === s.k) + '">' + esc(s.label) + '</button>';
@@ -755,27 +805,14 @@ function cardHTML(l){
   var endedLine = ended
     ? '<span class="endedline">' + esc(stageLabel(m.s)) + ' — from ' + esc(stageLabel(m.from || "todo"))
         + (m.fi ? ' <em>(inferred)</em>' : '') + '</span>'
-        + '<button type="button" class="linkbtn" data-act="back">Move back to ' + esc(stageLabel(m.from || "todo")) + '</button>'
+        + '<button type="button" class="notestoggle" data-act="back">Move back to ' + esc(stageLabel(m.from || "todo")) + '</button>'
     : '';
-
-  var why = (d.reasons || []).map(function(r){ return '<li>' + esc(r) + '</li>'; }).join("")
-    + (d.quote ? '<li class="quote">“' + esc(d.quote) + '”</li>' : '')
-    + (eff(l, "review") && d.review ? '<li class="rv">Needs review: ' + esc(d.review) + '</li>' : '');
-
   var stamp = stampFor(l, m);
   var hasNotes = !!(m.n && m.n.trim());
 
-  return '<article class="lead" data-reach="' + esc(l.reach) + '" data-stage="' + esc(m.s) +
-      '" data-q="' + esc(((l.co||"")+" "+(l.title||"")+" "+(l.ind||"")+" "+(l.src||"")+" "+(l.mode||"")).toLowerCase()) +
-      '" data-key="' + esc(key) + '">'
-    + '<p class="co">' + esc(l.co) + ' <span class="ind">&middot; ' + esc(l.ind) + '</span></p>'
-    + '<h3>' + (l.url ? '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.title) + '</a>' : esc(l.title)) + '</h3>'
-    + '<div class="tags">' + tags + '</div>'
-    + '<div class="tags scoretags">' + scoreTags(l) + '</div>'
-    + '<p class="commute"><span class="ct">' + esc(l.ct) + '</span><span>' + esc(l.commute) + '</span></p>'
-    + (l.note ? '<p class="note">' + esc(l.note) + '</p>' : '')
-    + (l.degnote ? '<p class="note degnote">' + esc(l.degnote) + '</p>' : '')
-    + (why ? '<details class="why"><summary>Why this score</summary><ul>' + why + '</ul></details>' : '')
+  return open0 + head + keyrow
+    + (tags ? '<div class="tags">' + tags + '</div>' : '')
+    + commute + body
     + '<div class="track">'
       + (ended ? endedLine : '<span class="stages">' + trackBtns + '</span>')
       + '<span class="stages endstages" aria-label="End">' + endBtns + '</span>'
@@ -793,19 +830,62 @@ function cardHTML(l){
     + '</article>';
 }
 
+/* A two-line note gets More only when the clamp hides something, or when
+   the card has more to show under it (degree note, Why this score). */
+function fitNotes(){
+  Array.prototype.forEach.call(document.querySelectorAll(".lead .morebtn"), function(b){
+    if(b.getAttribute("aria-expanded") === "true" || b.getAttribute("data-extra") === "1"){ b.hidden = false; return; }
+    var n = b.parentNode.querySelector(".note.clamp");
+    if(!n){ b.hidden = true; return; }
+    if(!n.offsetParent) return;                       // not on screen yet: measured when it is
+    b.hidden = n.scrollHeight <= n.clientHeight + 1;
+  });
+}
+
+/* ---------- archive ----------
+   Include archived shows the ended leads archived to Sweeps\board-archive.json,
+   read-only. The page carries that file whole, gzipped and base64-encoded, in
+   the app-archive island, and unpacks it the first time the option is on.
+   Archived leads never join LEADS, the marks, the counters or the download. */
+var ARCH = null, archBusy = false, archFailed = false;
+function loadArchive(){
+  if(ARCH || archBusy) return;
+  var el = document.getElementById("app-archive");
+  if(!el || typeof DecompressionStream === "undefined"){ ARCH = []; archFailed = true; rerender(); return; }
+  archBusy = true;
+  try{
+    var bin = atob(el.textContent.replace(/[^A-Za-z0-9+\/=]/g, "")), u = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(t){
+      var a = JSON.parse(t), out = [];
+      (a.entries || []).forEach(function(e){
+        if(!e || !e.lead) return;
+        var l = Object.assign({}, e.lead);
+        if(ONBOARD[keyOf(l)]) return;                 // a live lead wins over its archived copy
+        var mk = Object.assign({}, e.mark || {});
+        if(LEGACY[mk.s]) mk.s = LEGACY[mk.s];
+        if(!isEnded(mk.s)) mk.s = "closed";
+        l._arch = 1; l._m = mk; l._d = e.derived || {};
+        out.push(l);
+      });
+      ARCH = out; archBusy = false; rerender();
+    }).catch(function(err){ console.warn("archive", err); ARCH = []; archFailed = true; archBusy = false; rerender(); });
+  }catch(err){ console.warn("archive", err); ARCH = []; archFailed = true; archBusy = false; rerender(); }
+}
+
 function refSection(title, cls, items){
   return '<details class="ref ' + cls + '"><summary>' + esc(title) + '</summary>'
     + '<div class="refbody"><ul>' + items.map(function(i){ return '<li>' + i + '</li>'; }).join("") + '</ul></div></details>';
 }
 
 /* ---------- sorting ---------- */
-var SORTS = [
-  ["added",   "Date added"],
-  ["pay",     "Pay"],
-  ["applied", "Date applied"],
-  ["score",   "Score"],
+var SORTS = [            // listed A to Z; the default is UI.sort, "added"
+  ["tier",    "Commute tier"],
   ["co",      "Company A–Z"],
-  ["tier",    "Commute tier"]
+  ["added",   "Date added"],
+  ["applied", "Date applied"],
+  ["pay",     "Pay"],
+  ["score",   "Score"]
 ];
 function byAdded(a, b){ return String(D(b).added || "").localeCompare(String(D(a).added || "")); }
 function sortLeads(list){
@@ -840,22 +920,25 @@ function boardHTML(){
         + '<p class="tiernote">' + esc(t.note) + '</p>' + items.map(cardHTML).join("") + '</section>';
     }).join("");
   }else{
-    var label = SORTS.filter(function(s){ return s[0] === UI.sort; })[0];
-    html += '<section class="tier" data-tier="track"><h2>In progress <span class="sortnote">— sorted by ' + esc(label ? label[1].toLowerCase() : "date added") + '</span></h2>'
-      + '<p class="tiernote">New → Applied → Shortlisted → Interviewing → Offer.</p>'
+    html += '<section class="tier" data-tier="track">'
       + sortLeads(active).map(cardHTML).join("") + '</section>';
   }
-  var c = counts();
+  var c = counts(), arch = ARCH || [];
   html += '<details class="endedtrack" id="endedtrack"' + (UI.ended ? ' open' : '') + '><summary>'
     + '<span class="etitle">Ended</span>'
-    + ENDED.map(function(s){ return '<span class="ecount" data-k="' + s.k + '"><b>' + c[s.k] + '</b> ' + esc(s.label) + '</span>'; }).join("")
-    + '</summary>'
+    + ENDED.map(function(s){ return '<span class="ecount" data-k="' + s.k + '">' + markSVG(s.k) + ' <b>' + c[s.k] + '</b> ' + esc(s.label) + ' <i></i></span>'; }).join("")
+    + '<span class="openpill">' + (UI.ended ? 'Hide ended' : 'Show ended') + '</span>'
+    + '</summary><div class="endedbody">'
     + ENDED.map(function(s){
         var items = sortLeads(ended.filter(function(l){ return markOf(l).s === s.k; }));
+        var old = sortLeads(arch.filter(function(l){ return l._m.s === s.k; }));
         return '<section class="tier endgroup" data-tier="' + s.k + '"><h2>' + esc(s.label) + ' <span class="sortnote">— ' + esc(s.who.toLowerCase()) + '</span></h2>'
-          + (items.length ? items.map(cardHTML).join("") : '<p class="emptymsg">None.</p>') + '</section>';
+          + '<p class="emptymsg"' + (items.length ? ' hidden' : '') + '>None.</p>' + items.map(cardHTML).join("") + old.map(cardHTML).join("") + '</section>';
       }).join("")
-    + '</details>';
+    + (ARCHIVE ? '<p class="archnote">' + ARCHIVE.total + ' ended leads (' + ARCHIVE.passed + ' passed, ' + ARCHIVE.rejected + ' rejected, '
+        + ARCHIVE.closed + ' closed) archived ' + esc(ARCHIVE.date) + '.'
+        + (archFailed ? ' This browser can’t unpack the archive, so Include archived has nothing to show.' : '') + '</p>' : '')
+    + '</div></details>';
   return html;
 }
 
@@ -863,50 +946,40 @@ function render(){
   var c = counts();
   var html = ''
   + '<header class="masthead"><div class="wrap">'
-    + '<p class="eyebrow">IT job search &middot; example board &middot; updated Nov 2, 2026 &middot; every name and figure is invented</p>'
+    + '<p class="eyebrow">IT job search &middot; example board, every name and figure invented &middot; <span id="savedon">' + esc(savedLine()) + '</span></p>'
     + '<h1>Example Job Board</h1>'
     + '<p class="standfirst">Endpoint, desktop and Microsoft 365 roles in Harborview and along the Brookfield Line &mdash; direct, contract and remote. Move a lead through the stages and the page saves itself.</p>'
-    + '<div class="pipeline">'
-      + '<div class="pgroup"><span class="gcap">Progress</span><div class="prow">'
-        + TRACK.map(function(s){ return '<div class="pstat" data-k="' + s.k + '"><b>' + c[s.k] + '</b><span>' + esc(s.label) + '</span></div>'; }).join("")
-      + '</div></div>'
-      + '<div class="pgroup"><span class="gcap">Ended</span><div class="prow">'
-        + ENDED.map(function(s){ return '<div class="pstat" data-k="' + s.k + '"><b>' + c[s.k] + '</b><span>' + esc(s.label) + '</span></div>'; }).join("")
-      + '</div></div>'
-      + '<div class="pgroup"><span class="gcap">&nbsp;</span><div class="prow">'
-        + '<div class="pstat"><b>' + LEADS.length + '</b><span>Total leads</span></div>'
-      + '</div></div>'
-    + '</div>'
   + '</div></header>'
 
+  + '<div id="sticktop"></div><div class="stick" id="stick">'
+  + '<div class="stageband" id="stageband"><div class="wrap" role="group" aria-label="Filter by stage">'
+    + TRACK.concat([{k:"ended", label:"Ended"}]).map(function(s){
+        return '<button type="button" class="pstat" data-tile="' + s.k + '" data-k="' + s.k + '" aria-pressed="false"><b>' + (s.k === "ended" ? c.passed + c.rejected + c.closed : c[s.k]) + '</b><span>' + markSVG(s.k) + esc(s.label) + '</span></button>';
+      }).join("")
+    + '<div class="bandtools"><button type="button" class="pstat total" data-tile=""><b>' + LEADS.length + '</b><span id="alltile">Total leads</span></button>'
+    + '<input class="search" id="q" type="search" placeholder="Search employer or job title…" aria-label="Search employer or job title" autocomplete="off">'
+      + '<span class="savestate" id="savestate" role="status" data-s="idle"><span class="dot"></span>Local only</span>'
+      + '<button type="button" id="filterbtn" aria-expanded="false" aria-controls="filterpanel">Filters</button>'
+    + '</div>'
+    + '<div class="filterpanel" id="filterpanel" role="group" aria-label="Filters" hidden>' + panelHTML() + '</div>'
+  + '</div></div>'
+  + '</div>'
+
   + '<section class="caveat"><div class="wrap">'
-    + '<h2>How this board is screened</h2>'
+    + '<details id="screened"><summary>How this board is screened</summary>'
     + '<p><strong>This is an example.</strong> J. Seeker, Westmark, Harborview, Brookfield, Millbrook and every employer below are fictional, and so is every posting, pay figure and note. The page is the kind <code>prompts/build-tracking-board.md</code> builds; the data on it was written for this example.</p>'
     + '<p><strong>What is in scope.</strong> <em>Remote anywhere in the US, or onsite within one seat of Harborview.</em> A remote posting that will not hire Westmark residents is dropped. Brookfield and Millbrook are only partly in reach, so their postings carry a check before you apply.</p>'
     + '<p><strong>How pay is screened.</strong> $70,000 is the floor: a range meets it when its top does, and an unstated range never does. Hourly figures are converted at 2,080 hours a year.</p>'
-  + '</div></section>'
+  + '</details></div></section>'
 
-  + '<nav class="filterbar"><div class="wrap">'
-    + '<div class="barrow">'
-      + '<input class="search" id="q" type="search" placeholder="Search employer or job title…" aria-label="Search employer or job title" autocomplete="off">'
-      + '<label class="sortlab" for="sort">Sort</label>'
-      + '<select class="sortsel" id="sort">'
+  + '<main><div class="wrap">'
+    + '<div class="boardhead"><h2 id="boardtitle">In progress</h2>'
+      + '<label class="sortlab" for="sort">sorted by</label><select class="sortsel" id="sort">'
         + SORTS.map(function(s){ return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join("")
-      + '</select>'
-      + '<label class="sortlab" for="stagesel">Stage</label>'
-      + '<select class="sortsel" id="stagesel">'
-        + '<option value="">All stages</option>'
-        + TRACK.map(function(s){ return '<option value="' + s.k + '">' + s.label + '</option>'; }).join("")
-      + '</select>'
-      + '<span class="barright">'
-        + '<span class="count" id="count"></span>'
-        + '<span class="savestate" id="savestate" data-s="idle"><span class="dot"></span>Local only</span>'
-      + '</span>'
-    + '</div>'
-    + '<div class="barrow" id="chiprow">' + chipsHTML() + '</div>'
-  + '</div></nav>'
-
-  + '<main><div class="wrap" id="board"></div>'
+      + '</select><span class="barright"><span class="count" id="count" role="status"></span>'
+        + '<span class="mdnote" id="mdnote" hidden></span>'
+        + '<button type="button" class="dlbtn" id="mddl" hidden title="Save this board as job-leads-(today).md">Download</button></span></div>'
+    + '<div id="board"></div></div>'
 
   + '<div class="wrap" style="padding-top:0">'
     + refSection("Boards read in full \u2014 employer by employer", "", [
@@ -922,7 +995,7 @@ function render(){
   + '</div></main>'
 
   + '<footer class="end"><div class="wrap">'
-    + '<p>Sources: the example profile&rsquo;s seven employers, read through their own applicant-tracking systems by <code>Invoke-JobSweep.ps1</code>.</p>'
+    + '<p>Sources: the example employers&rsquo; own applicant-tracking systems, read by <code>Invoke-JobSweep.ps1</code>.</p>'
     + '<p>Commute estimates are door-to-door from Old Town, Harborview, by the Harbor Line, the Brookfield Line, bus or bike. They are planning estimates, not schedules.</p>'
   + '</div></footer>';
 
@@ -930,14 +1003,57 @@ function render(){
   document.getElementById("board").innerHTML = boardHTML();
   var qEl = document.getElementById("q"); if(qEl && UI.q) qEl.value = UI.q;
   var sEl = document.getElementById("sort"); if(sEl) sEl.value = UI.sort;
-  var gEl = document.getElementById("stagesel"); if(gEl) gEl.value = UI.stage;
   applyFilter();
   setSave(artifactNs ? "saved" : "local", artifactNs ? "Saved" : "Saved on this device only");
+  if(UI.archived) loadArchive();
+  syncHead(true);
 }
 
+/* ---------- fixed header ----------
+   The stage tiles are the stage filter (UI.stage, or "ended"). They shrink to
+   one line while a stage is picked or the page is scrolled. When only the
+   scroll shrinks them, a bottom margin holds the height they gave up, so the
+   page under them doesn't jump. */
+var headState = "";
+function headEl(){
+  var st = document.getElementById("stick");
+  return st;
+}
+function syncHead(force){
+  var band = document.getElementById("stageband"), st = document.getElementById("stick");
+  if(!band) return;
+  var stuck = document.getElementById("sticktop").getBoundingClientRect().top < 0;
+  var state = stuck + "|" + UI.stage;
+  if(state === headState && !force) return;
+  headState = state;
+  var el = headEl(), full = 0;
+  band.style.marginBottom = st.style.marginBottom = "";
+  band.classList.toggle("filtered", !!UI.stage);
+  band.classList.remove("stuck");
+  band.classList.toggle("compact", !!UI.stage);
+  if(stuck){
+    full = el.getBoundingClientRect().height;
+    band.classList.add("stuck", "compact");
+    el.style.marginBottom = Math.max(0, full - el.getBoundingClientRect().height) + "px";
+  }
+  Array.prototype.forEach.call(band.querySelectorAll("[data-tile]"), function(b){
+    b.setAttribute("aria-pressed", String(b.getAttribute("data-tile") === UI.stage));
+  });
+  document.getElementById("alltile").textContent = UI.stage ? "Show all" : "Total leads";
+  document.getElementById("boardtitle").textContent = UI.stage === "ended" ? "Ended" : UI.stage ? stageLabel(UI.stage) : "In progress";
+}
+function pickStage(k){
+  UI.stage = UI.stage === k ? "" : k;
+  saveUI(); syncEndedChips(); syncHead(); applyFilter();
+  var y = document.querySelector("main").getBoundingClientRect().top + window.scrollY - headEl().offsetHeight;
+  if(window.scrollY > y) window.scrollTo(0, y);      // back to the top of the list
+}
+window.addEventListener("scroll", function(){ syncHead(); }, {passive:true});
+function endedOn(){ return UI.stage === "ended" || (!UI.stage && !!UI.ended); }
+
 /* ---------- filters ----------
-   Toggle buttons that combine with AND. Default buttons can be hidden; hidden
-   ones are listed under More filters so they can come back. */
+   Toggle buttons that combine with AND. All of
+   them sit in the panel the Filters button opens. */
 var FILTERS = [
   {k:"remote",    label:"Remote",             test:function(l){ return eff(l, "arrangement") === "remote"; }},
   {k:"paystated", label:"Pay stated",         test:function(l){ return eff(l, "payHi") != null; }},
@@ -945,24 +1061,28 @@ var FILTERS = [
   {k:"strong",    label:"Strong match",       test:function(l){ var s = eff(l, "score"); return s != null && s >= STRONG; }},
   {k:"review",    label:"Needs review",       test:function(l){ return !!eff(l, "review"); }},
   {k:"nodeg",     label:"No degree required", test:function(l){ return !eff(l, "degree"); }},
-  {k:"core",   label:"Harborview proper",       custom:true, test:function(l){ return !!eff(l, "f_core"); }},
+  {k:"core",      label:"Harborview proper",    custom:true, test:function(l){ return !!eff(l, "f_core"); }},
   {k:"contract",  label:"Contract & part-time", custom:true, test:function(l){ return !!eff(l, "f_contract"); }},
   {k:"asset",     label:"Asset & licensing",    custom:true, test:function(l){ return !!eff(l, "f_asset"); }},
   {k:"week",      label:"Posted this week",     custom:true, test:function(l){ return postedThisWeek(l); }}
 ];
-function chipsHTML(){
-  var shown = FILTERS.filter(function(f){ return UI.hidden.indexOf(f.k) === -1; });
-  return '<span class="label">Show</span>'
-    + shown.map(function(f){
-        return '<button class="chip' + (f.custom ? ' custom' : '') + '" data-filter="' + f.k + '" aria-pressed="' + (UI.filters.indexOf(f.k) > -1) + '">' + esc(f.label) + '</button>';
-      }).join("")
-    + '<button class="chip" data-filter="ended" aria-pressed="' + !!UI.ended + '">Show ended</button>'
-    + '<details class="morefilters"><summary>More filters</summary><div class="mfbody">'
-      + '<p>Choose which buttons appear on the bar.</p>'
-      + FILTERS.map(function(f){
-          return '<label><input type="checkbox" data-showfilter="' + f.k + '"' + (UI.hidden.indexOf(f.k) === -1 ? ' checked' : '') + '> ' + esc(f.label) + (f.custom ? ' <em>custom</em>' : '') + '</label>';
-        }).join("")
-    + '</div></details>';
+function chipHTML(f){
+  return '<button type="button" class="chip" data-filter="' + f.k + '" aria-pressed="' + (UI.filters.indexOf(f.k) > -1) + '">' + esc(f.label) + '</button>';
+}
+function panelHTML(){
+  return '<div class="fphead"><p class="hint">Show only</p><button type="button" class="linkbtn" id="clearfilters" hidden>Clear filters</button></div>'
+    + '<div class="fprow">' + FILTERS.map(chipHTML).join("") + '</div>'
+    + '<p class="hint">Ended leads</p>'
+    + '<div class="fprow"><span class="endedchips" role="group" aria-label="Ended leads">'
+      + '<button type="button" class="chip" data-filter="ended" aria-pressed="' + endedOn() + '">Show ended</button>'
+      + '<button type="button" class="chip sub" data-filter="archived" aria-pressed="' + !!UI.archived + '"' + (endedOn() ? '' : ' disabled') + ' title="Ended leads archived ' + esc(ARCHIVE ? ARCHIVE.date : "") + ', read-only">Include archived</button>'
+    + '</span></div>';
+}
+function openFilters(on, refocus){
+  var b = document.getElementById("filterbtn");
+  document.getElementById("filterpanel").hidden = !on;
+  b.setAttribute("aria-expanded", String(on));
+  if(refocus) b.focus();
 }
 
 /* The open state applyFilter last gave the Ended track. A search can open it
@@ -972,37 +1092,76 @@ var endedOpenSet = null;
 var endedFoldedFor = null;   // a search the user folded Ended away during
 
 function applyFilter(){
-  var activeHits = 0, endedHits = 0, byKey = {};
+  var activeHits = 0, endedHits = 0, archHits = 0, byKey = {}, endedBy = {}, archBy = {};
   LEADS.forEach(function(l){ byKey[keyOf(l)] = l; });
-  var active = FILTERS.filter(function(f){ return UI.filters.indexOf(f.k) > -1 && UI.hidden.indexOf(f.k) === -1; });
-  Array.prototype.forEach.call(document.querySelectorAll(".lead"), function(card){
+  (ARCH || []).forEach(function(l){ byKey[cardKey(l)] = l; });
+  var active = FILTERS.filter(function(f){ return UI.filters.indexOf(f.k) > -1; });
+  var cards = document.querySelectorAll(".lead"), oks = [];
+  Array.prototype.forEach.call(cards, function(card, n){
     var l = byKey[card.getAttribute("data-key")], ok = !!l;
-    if(ok && UI.stage) ok = markOf(l).s === UI.stage;
+    if(ok && UI.stage) ok = UI.stage === "ended" ? isEnded(markOf(l).s) : markOf(l).s === UI.stage;
     for(var i = 0; ok && i < active.length; i++) ok = active[i].test(l);
     if(ok && UI.q) ok = (card.getAttribute("data-q") || "").indexOf(UI.q) > -1;
-    card.hidden = !ok;
-    if(ok){ if(isEnded(markOf(l).s)) endedHits++; else activeHits++; }
+    oks[n] = ok;
+    if(!ok) return;
+    var s = markOf(l).s;
+    if(l._arch){ archHits++; archBy[s] = (archBy[s] || 0) + 1; }
+    else if(isEnded(s)){ endedHits++; endedBy[s] = (endedBy[s] || 0) + 1; }
+    else activeHits++;
   });
-  Array.prototype.forEach.call(document.querySelectorAll(".tier"), function(sec){
+  // A search that finds an ended card opens the Ended track for as long as the
+  // search lasts; clearing it restores the saved preference. Archived cards
+  // count only while Include archived is on.
+  var archOn = !!UI.archived && !!ARCH;
+  var showEnded = UI.stage ? UI.stage === "ended" : !!UI.ended || (!!UI.q && (endedHits + (archOn ? archHits : 0)) > 0 && UI.q !== endedFoldedFor);
+  var showArch = showEnded && archOn;
+  Array.prototype.forEach.call(cards, function(card, n){
+    card.hidden = !oks[n] || (card.hasAttribute("data-arch") && !showArch);
+  });
+  /* The Ended summary counts what the search and filters let through, not the
+     whole board. */
+  var narrowed = !!(UI.q || UI.stage || active.length), all = counts();
+  ENDED.forEach(function(s){
+    var b = document.querySelector('.ecount[data-k="' + s.k + '"] b');
+    if(b) b.textContent = narrowed ? (endedBy[s.k] || 0) : all[s.k];
+    var it = document.querySelector('.ecount[data-k="' + s.k + '"] i');
+    if(it) it.textContent = showArch ? '(+' + (archBy[s.k] || 0) + ' archived)' : '';
+    var sec = document.querySelector('.endgroup[data-tier="' + s.k + '"]');
+    if(sec){
+      /* Every Ended subsection stays visible while the track is open, even
+         with nothing in it; an empty one says None. */
+      sec.hidden = false;
+      var em = sec.querySelector(".emptymsg");
+      if(em) em.hidden = Array.prototype.some.call(sec.querySelectorAll(".lead"), function(x){ return !x.hidden; });
+    }
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".tier:not(.endgroup)"), function(sec){
     var leads = sec.querySelectorAll(".lead");
     if(leads.length) sec.hidden = !Array.prototype.some.call(leads, function(x){ return !x.hidden; });
   });
-  // A search that finds an ended card opens the Ended track for as long as the
-  // search lasts; clearing it restores the saved preference.
-  var showEnded = !!UI.ended || (!!UI.q && endedHits > 0 && UI.q !== endedFoldedFor);
-  var shown = activeHits + (showEnded ? endedHits : 0);
+  var endedShown = endedHits + (showArch ? archHits : 0);
+  var shown = activeHits + (showEnded ? endedShown : 0);
   var et = document.getElementById("endedtrack");
-  if(et){ endedOpenSet = showEnded; et.open = showEnded; et.hidden = !!UI.stage; }
+  if(et){ endedOpenSet = showEnded; et.open = showEnded; et.hidden = !!UI.stage && UI.stage !== "ended"; }
+  var pill = document.querySelector("#endedtrack .openpill");
+  if(pill) pill.textContent = showEnded ? "Hide ended" : "Show ended";
   var el = document.getElementById("count");
-  if(el) el.textContent = shown + " of " + LEADS.length + " shown";
+  if(el) el.textContent = shown + " of " + (LEADS.length + (showArch ? ARCH.length : 0)) + " shown";
+  var fb = document.getElementById("filterbtn");
+  if(fb){
+    fb.textContent = "Filters" + (active.length ? " · " + active.length : "");
+    fb.classList.toggle("on", !!active.length);
+    document.getElementById("clearfilters").hidden = !active.length;
+  }
   var board = document.getElementById("board");
   var msg = document.getElementById("emptymsg");
   var text = "";
-  if(activeHits === 0 && endedHits > 0 && !UI.stage){
+  var endedFound = endedHits + (archOn ? archHits : 0);
+  if(activeHits === 0 && endedFound > 0 && !UI.stage){
     text = (showEnded ? 'No cards in progress match' : 'Nothing in progress matches')
       + (UI.q ? ' “' + UI.q + '”' : '') + '; '
-      + endedHits + ' ended card' + (endedHits === 1 ? ' does' : 's do')
-      + (showEnded ? ' — shown under Ended below.' : ' — open Ended below to see ' + (endedHits === 1 ? 'it' : 'them') + '.');
+      + endedFound + ' ended card' + (endedFound === 1 ? ' does' : 's do')
+      + (showEnded ? ' — shown under Ended below.' : ' — open Ended below to see ' + (endedFound === 1 ? 'it' : 'them') + '.');
   }else if(shown === 0){
     text = UI.q ? 'Nothing matches “' + UI.q + '” with the current filters.' : 'Nothing matches the current filters.';
   }
@@ -1011,6 +1170,7 @@ function applyFilter(){
     msg.textContent = text;
     msg.hidden = false;
   } else if(msg){ msg.hidden = true; }
+  fitNotes();
 }
 
 function updateCounts(){
@@ -1019,6 +1179,15 @@ function updateCounts(){
     var el = document.querySelector('.pstat[data-k="' + s.k + '"] b');
     if(el) el.textContent = c[s.k];
   });
+  var e = document.querySelector('.pstat[data-k="ended"] b');
+  if(e) e.textContent = c.passed + c.rejected + c.closed;
+}
+
+function syncEndedChips(){
+  var a = document.querySelector('.chip[data-filter="ended"]');
+  if(a) a.setAttribute("aria-pressed", String(endedOn()));
+  var b = document.querySelector('.chip[data-filter="archived"]');
+  if(b){ b.disabled = !endedOn(); b.setAttribute("aria-pressed", String(!!UI.archived)); }
 }
 
 function rerender(){
@@ -1031,10 +1200,25 @@ function rerender(){
 
 /* ---------- events ---------- */
 document.addEventListener("click", function(e){
-  var chip = e.target.closest && e.target.closest(".filterbar .chip");
+  var panel = document.getElementById("filterpanel");
+  if(e.target.closest && e.target.closest("#filterbtn")){ openFilters(panel.hidden); return; }
+  if(e.target.closest && e.target.closest("#clearfilters")){
+    UI.filters = [];
+    Array.prototype.forEach.call(panel.querySelectorAll(".fprow > .chip"), function(c){ c.setAttribute("aria-pressed", "false"); });
+    saveUI(); applyFilter();
+    document.getElementById("filterbtn").focus();
+    return;
+  }
+  if(!panel.hidden && e.target.closest && !e.target.closest("#filterpanel")) openFilters(false);
+  var chip = e.target.closest && e.target.closest("#filterpanel .chip");
   if(chip){
     var f = chip.getAttribute("data-filter");
-    if(f === "ended"){ UI.ended = !UI.ended; chip.setAttribute("aria-pressed", String(UI.ended)); }
+    if(f === "ended"){ var on = !endedOn(); UI.stage = ""; UI.ended = on; syncEndedChips(); syncHead(); }
+    else if(f === "archived"){
+      if(chip.disabled) return;
+      UI.archived = !UI.archived; syncEndedChips();
+      if(UI.archived) loadArchive();
+    }
     else{
       var i = UI.filters.indexOf(f);
       if(i > -1) UI.filters.splice(i, 1); else UI.filters.push(f);
@@ -1045,11 +1229,26 @@ document.addEventListener("click", function(e){
     return;
   }
 
+  var tile = e.target.closest && e.target.closest("[data-tile]");
+  if(tile){ pickStage(tile.getAttribute("data-tile")); return; }
+
   var btn = e.target.closest && e.target.closest("[data-act]");
   if(!btn) return;
   var card = btn.closest(".lead");
   if(!card) return;
   var key = card.getAttribute("data-key");
+  if(btn.getAttribute("data-act") === "more"){
+    var op = !openMore[key];
+    if(op) openMore[key] = true; else delete openMore[key];
+    var nt = card.querySelector(".note:not(.degnote):not(.mine)");
+    if(nt && nt.parentNode === card) nt.classList.toggle("clamp", !op);
+    var mi = card.querySelector(".moreinfo");
+    if(mi) mi.hidden = !op;
+    btn.setAttribute("aria-expanded", String(op));
+    btn.textContent = op ? "Less" : "More";
+    fitNotes();
+    return;
+  }
   var l = LEADS.filter(function(x){ return keyOf(x) === key; })[0];
   if(!l) return;
   var m = markOf(l), act = btn.getAttribute("data-act");
@@ -1058,6 +1257,7 @@ document.addEventListener("click", function(e){
     var next = btn.getAttribute("data-stage");
     m.s = (m.s === next && next !== "todo") ? "todo" : next;
     delete m.from; delete m.fi;
+    clearReview(l, m);
     m.changed = today();
     if(m.s === "applied" && !m.applied) m.applied = today();
     rerender(); scheduleSave(); return;
@@ -1066,14 +1266,20 @@ document.addEventListener("click", function(e){
     var to = btn.getAttribute("data-stage");
     if(!isEnded(m.s)){ m.from = m.s; delete m.fi; }
     m.s = to;
+    clearReview(l, m);
     m.changed = today();
     rerender(); scheduleSave(); return;
   }
   if(act === "back"){
     m.s = m.from || "todo";
     delete m.from; delete m.fi;
+    clearReview(l, m);
     m.changed = today();
     rerender(); scheduleSave(); return;
+  }
+  if(act === "clearreview"){
+    if(clearReview(l, m)){ rerender(); scheduleSave(); }
+    return;
   }
   if(act === "notes"){
     var ta = card.querySelector("textarea.notes");
@@ -1116,26 +1322,15 @@ document.addEventListener("click", function(e){
 document.addEventListener("change", function(e){
   var t = e.target;
   if(t && t.id === "sort"){ UI.sort = t.value; saveUI(); rerender(); return; }
-  if(t && t.id === "stagesel"){ UI.stage = t.value; saveUI(); applyFilter(); return; }
-  if(t && t.getAttribute && t.getAttribute("data-showfilter")){
-    var k = t.getAttribute("data-showfilter"), i = UI.hidden.indexOf(k);
-    if(t.checked && i > -1) UI.hidden.splice(i, 1);
-    if(!t.checked && i === -1) UI.hidden.push(k);
-    saveUI();
-    var row = document.getElementById("chiprow");
-    row.innerHTML = chipsHTML();
-    row.querySelector(".morefilters").open = true;
-    applyFilter();
-  }
 });
 
 document.addEventListener("toggle", function(e){
   if(e.target && e.target.id === "endedtrack"){
     if(e.target.open === endedOpenSet) return;          // applyFilter's own change, not the user's
+    if(!e.target.open && UI.stage === "ended"){ UI.stage = ""; UI.ended = false; saveUI(); syncEndedChips(); syncHead(); applyFilter(); return; }
     if(!e.target.open && UI.q && !UI.ended){ endedFoldedFor = UI.q; applyFilter(); return; }  // folded during a search: leave the preference alone
     UI.ended = e.target.open; saveUI();
-    var chip = document.querySelector('.chip[data-filter="ended"]');
-    if(chip) chip.setAttribute("aria-pressed", String(UI.ended));
+    syncEndedChips();
     applyFilter();
   }
 }, true);
@@ -1148,6 +1343,10 @@ document.addEventListener("input", function(e){
   var key = card.getAttribute("data-key");
   var m = STATE.marks[key] || (STATE.marks[key] = {s:"todo"});
   m.n = e.target.value;
+  var nl = LEADS.filter(function(x){ return keyOf(x) === key; })[0];
+  if(nl && m.n.trim() && clearReview(nl, m)){
+    Array.prototype.forEach.call(card.querySelectorAll('.reviewgrp, li.rv'), function(x){ x.remove(); });
+  }
   var toggle = card.querySelector('[data-act="notes"]');
   var has = !!(m.n && m.n.trim());
   toggle.setAttribute("data-has", has ? "1" : "0");
@@ -1160,7 +1359,12 @@ document.addEventListener("input", function(e){
   }, 2500);
 });
 
+document.addEventListener("focusin", function(e){
+  var p = document.getElementById("filterpanel");
+  if(p && !p.hidden && e.target.closest && !e.target.closest("#filterpanel, #filterbtn")) openFilters(false);
+});
 document.addEventListener("blur", function(e){
+  if(e.target && e.target.id === "q") syncHead(true);
   if(e.target && e.target.classList && e.target.classList.contains("notes")){
     clearTimeout(noteTimer);
     scheduleSave();
@@ -1168,7 +1372,121 @@ document.addEventListener("blur", function(e){
 }, true);
 
 document.addEventListener("keydown", function(e){
+  if(e.key === "Escape" && !document.getElementById("filterpanel").hidden){ openFilters(false, true); return; }
   if(e.key === "Escape" && e.target && e.target.id === "q"){ e.target.value = ""; UI.q = ""; saveUI(); applyFilter(); }
+});
+
+/* ---------- markdown copy ----------
+   The Download button writes job-leads-<today>.md, the markdown twin of this
+   board. It reads the board's own leads and the marks this browser has, so it
+   is as current as the page. ARCHIVE counts the leads in the app-archive
+   island: update both when ended leads are archived, or set it to null. */
+var ARCHIVE = {date:"1 October", total:5, passed:2, rejected:2, closed:1, file:"Sweeps\\board-archive.json"};
+
+var MD_REACH = {walk:"Walk", link:"Harbor Line / bus", bus:"Bus / bike", twoline:"Brookfield Line — one seat", remote:"Remote (WM)", usremote:"Remote (US)", hard:"Out of area", long:"Longer commute", unknown:"Location unstated"};
+var MD_DEG = {none:"No degree asked", hs:"HS diploma / GED", pref:"Degree preferred only", either:"HS + experience path", equiv:"Bachelor’s or equivalent experience", hard:"Bachelor’s required"};
+var MD_STAGE = {applied:"APPLIED", shortlisted:"SHORTLISTED", interview:"INTERVIEWING", offer:"OFFER", passed:"PASSED", rejected:"REJECTED", closed:"CLOSED"};
+var MD_END = {passed:"Passed", rejected:"Rejected", closed:"Closed"};
+var MD_TIER = {
+  1:["Tier 1 — Harborview, plus remote", "*Walk, the Harbor Line, a bus or a bike from Old Town, and remote roles.*"],
+  2:["Tier 2 — Brookfield and Millbrook", "*Only part of each town is in reach: confirm the street address.*"],
+  3:["Tier 3 — Contract, temp and part-time", "*W-2 contract and contract-to-hire.*"]
+};
+var MD_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+function mdPretty(iso){
+  if(!iso) return "";
+  var p = String(iso).split("-");
+  if(p.length !== 3) return iso;
+  return MONTHS[parseInt(p[1],10)-1] + " " + parseInt(p[2],10) + ", " + p[0];
+}
+function mdStamp(iso){
+  var p = iso.split("-");
+  return parseInt(p[2],10) + " " + MD_MONTHS[parseInt(p[1],10)-1] + " " + p[0];
+}
+function buildMarkdown(){
+  var mk = function(l){ return STATE.marks[keyOf(l)] || {s:"todo"}; };
+  var out = [], w = function(s){ out.push(s); };
+  var n = {};
+  LEADS.forEach(function(l){ var s = mk(l).s; n[s] = (n[s] || 0) + 1; });
+  var g = function(k){ return n[k] || 0; };
+  w("# Job leads — Harborview, the Brookfield Line and remote\n");
+  w("**Compiled for J. Seeker · updated " + mdStamp(today()) + "**\n");
+  var line = "**" + LEADS.length + " leads** — " + (g("todo") + g("new")) + " new, " + g("applied") + " applied, "
+    + g("shortlisted") + " shortlisted, " + g("interview") + " interviewing, " + g("offer") + " offer";
+  ["passed","rejected","closed"].forEach(function(k){ if(g(k)) line += ", " + g(k) + " " + k; });
+  line += ".";
+  if(ARCHIVE) line += " " + ARCHIVE.total + " ended leads (" + ARCHIVE.passed + " passed, " + ARCHIVE.rejected + " rejected, "
+    + ARCHIVE.closed + " closed) archived " + ARCHIVE.date + " to " + ARCHIVE.file + ".";
+  w(line + "\n");
+
+  w("## Live applications\n");
+  var LIVE = ["applied","shortlisted","interview","offer"];
+  LEADS.filter(function(l){ return LIVE.indexOf(mk(l).s) > -1; })
+    .map(function(l){ return {d: mk(l).applied || "", l: l}; })
+    .sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; })
+    .forEach(function(t){
+      var m = mk(t.l), tail = t.d ? " · applied " + mdPretty(t.d) : "";
+      if(m.s !== "applied") tail += " · **" + MD_STAGE[m.s] + "**";
+      w("- **" + t.l.co + " — " + t.l.title + "**" + tail);
+    });
+  w("");
+  w("---\n");
+
+  [1,2,3].forEach(function(t){
+    var items = LEADS.filter(function(l){ return l.tier === t; });
+    if(!items.length) return;
+    w("## " + MD_TIER[t][0] + "\n");
+    w(MD_TIER[t][1] + "\n");
+    items.forEach(function(l){
+      var m = mk(l);
+      w("### " + l.co + " — " + l.title + (MD_STAGE[m.s] ? " · **" + MD_STAGE[m.s] + "**" : "") + "\n");
+      w("- **Industry:** " + (l.ind || "") + " · " + (l.type || ""));
+      w("- **Work mode:** " + (l.mode || ""));
+      w("- **Commute:** " + (MD_REACH[l.reach] || l.reach || "") + ", " + (l.ct || "") + " — " + (l.commute || ""));
+      w("- **Posted:** " + (l.date || "") + (l.verify ? "  ⚠︎ *verify before applying*" : ""));
+      if(l.pay) w("- **Pay:** " + l.pay);
+      w("- **Degree:** " + (MD_DEG[l.deg] || "not screened") + (l.degnote ? " — " + l.degnote : ""));
+      if(m.applied) w("- **Applied:** " + mdPretty(m.applied));
+      if(MD_END[m.s] && m.changed) w("- **" + MD_END[m.s] + ":** " + mdPretty(m.changed));
+      if(m.n) w("- **Your note:** " + String(m.n).split("\n").join(" "));
+      if(l.note) w("- **Why it’s here:** " + l.note);
+      if(l.url) w("- **Link:** [" + (l.src || "posting") + "](" + l.url + ")");
+      else w("- **Link:** " + (l.src || "source not recorded") + " — no direct link recorded");
+      w("");
+    });
+    w("---\n");
+  });
+  return out.join("\n");
+}
+
+var downloadsNs = null;
+function showDownload(text){
+  var el = document.getElementById("mdnote");
+  if(!el) return;
+  el.textContent = text || "";
+  el.hidden = !text;
+}
+if(window.claude && typeof window.claude.use === "function"){
+  window.claude.use("downloads").then(function(ns){
+    if(!ns) return;
+    downloadsNs = ns;
+    var b = document.getElementById("mddl");
+    if(b) b.hidden = false;
+  }).catch(function(){});
+}
+document.addEventListener("click", function(e){
+  var b = e.target.closest && e.target.closest("#mddl");
+  if(!b || !downloadsNs) return;
+  showDownload("");
+  downloadsNs.save({filename: "job-leads-" + today() + ".md", data: buildMarkdown()}).then(function(){
+    showDownload("");
+  }).catch(function(err){
+    var code = err && err.code;
+    if(code === "declined") return;
+    if(code === "rate_limited"){ showDownload("A save is already open"); return; }
+    showDownload("Download isn’t available here");
+    b.hidden = true;
+  });
 });
 
 render();
