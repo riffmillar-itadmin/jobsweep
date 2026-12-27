@@ -120,6 +120,10 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
           'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','ConvertTo-LeverPlace','ConvertFrom-LeverJob','Get-LeverJobs',
+          'Get-BoardPage','Get-JsonBlock','Get-LdPosting','Read-ListOrBoardPage','New-BoardPagePosting','Add-BoardPageDetail',
+          'ConvertFrom-GreenhouseBoard','ConvertFrom-GreenhousePage','Read-GreenhouseBoard','Read-GreenhouseList',
+          'ConvertFrom-LeverBoard','ConvertFrom-LeverPage','Read-LeverBoard','Read-LeverList',
+          'ConvertFrom-AshbyBoard','ConvertFrom-AshbyPage','Read-AshbyBoard','Read-AshbyList',
           'ConvertFrom-RipplingListItem','Merge-RipplingRow','Get-RipplingPay','ConvertTo-IsoText',
           'Get-RipplingJobs','Add-RipplingDetail',
           'Get-PaylocityPageData','ConvertFrom-PaylocityJob','ConvertFrom-PaylocityDetail',
@@ -1875,9 +1879,15 @@ Check 'Ashby: key by posting id'      $ab[0].Key 'Ashby|00000000-0000-4000-8000-
 Check 'Ashby: pay on the posting'     $ab[0].Pay '$120,000 - $150,000 per year'
 Check 'Ashby: skipped rows are a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN] *Ashby Example Outfitters: skipped 2 row(s)*' }).Count) 1
 $script:abBody = '{ "apiVersion": "1" }'
+function Invoke-WebRequest {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in, so that no test reaches a real site.')]
+    param()
+    throw 'HTTP 404 from the fake board page'
+}
 $abNo = try { $null = Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = 'exampleoutfitters' }; 'returned' } catch { 'threw' }
 Check 'Ashby: no jobs list fails loudly' $abNo 'threw'
-Remove-Item Function:\Invoke-Json, Function:\Write-Log
+Remove-Item Function:\Invoke-Json, Function:\Write-Log, Function:\Invoke-WebRequest
 
 # ---- LEVER IN FULL, added 1.23.7 ----------------------------------------------
 # The field names are the postings API's own; the employer and the postings are invented.
@@ -1912,6 +1922,102 @@ Check 'Lever: pay in the closing text is found'  $lv[1].Pay '$31.25 to $42.75 pe
 Check 'Lever: Remote is not said twice'          $lv[2].Location 'United States (Remote)'
 Check 'Lever: hourly pay fields'                 $lv[2].Pay '$27.50 - $38.50 per hour'
 Check 'Lever: a row with no place or text'       ('{0}|{1}|{2}' -f $lv[3].Title, $lv[3].Location, $lv[3].Pay) 'IT Analyst||'
+
+# ---- PUBLIC BOARD PAGES, added 1.24.0 ------------------------------------------
+# When a list API stops answering, the employer's public page is read instead. The
+# pages below follow the markup each provider serves; employers and postings are invented.
+Write-Host "`n-- Fallback: Greenhouse, Lever and Ashby board pages when the list API fails --"
+Check 'slice: brackets inside strings are not counted' (Get-JsonBlock '<script>x={"a":1,"list": [{"t":"a ] \" } b"},{"t":"c"}],"z":[2]}' 'list') '[{"t":"a ] \" } b"},{"t":"c"}]'
+Check 'slice: a list cut short is empty'  (Get-JsonBlock '{"list":[{"t":"a"}' 'list') ''
+Check 'slice: a missing name is empty'    (Get-JsonBlock '{"other":[1]}' 'list') ''
+
+$ghRow = { param($Id, $Title, $Place) '{"id":' + $Id + ',"title":"' + $Title + '","updated_at":"2026-11-09T10:00:00-05:00","published_at":"2026-11-02T09:00:00-05:00","requisition_id":"Q-' + $Id + '","location":"' + $Place + '","absolute_url":"https://job-boards.greenhouse.io/examplebio/jobs/' + $Id + '"}' }
+$ghPage = { param($Page, $Rows) '<html><script>window.__remixContext = {"state":{"jobPosts":{"count":2,"page":' + $Page + ',"total":3,"total_pages":2,"data":[' + ($Rows -join ',') + ']}}};</script></html>' }
+$ld = { param($Json) '<html><head><script type="application/ld+json">' + $Json + '</script></head><body>PAGE</body></html>' }
+$script:fbPages = @{
+    'https://job-boards.greenhouse.io/examplebio' = & $ghPage 1 @((& $ghRow 101 'Systems Administrator' 'Harborview, WM'), (& $ghRow 102 'Caf\u00e9 Lead \u0026 Host' 'Brookfield, WM'))
+    'https://job-boards.greenhouse.io/examplebio?page=2' = & $ghPage 2 @((& $ghRow 102 'Caf\u00e9 Lead \u0026 Host' 'Brookfield, WM'), (& $ghRow 103 'IT Analyst' 'Remote'))
+    'https://job-boards.greenhouse.io/examplebio/jobs/101' = '<script>x = {"jobPost":{"title":"Systems Administrator","introduction":"\u003cp\u003eWe grow cells.\u003c/p\u003e","content":"\u003cp\u003eRun the servers.\u003c/p\u003e","conclusion":"\u003cp\u003eA valid driver\u0027s license is required.\u003c/p\u003e","pay_ranges":[{"title":"Pay range","min":"$71,500","max":"$93,500","currency_type":"USD"}],"published_at":"2026-11-02T09:00:00-05:00"}}</script>'
+    'https://jobs.lever.co/examplefintech' = @"
+<div class="posting" data-qa-posting-id="00000000-0000-4000-8000-000000000021"><a class="posting-title" href="x"><h5 data-qa="posting-name">Systems &amp; Network Administrator</h5>
+<div class="posting-categories"><span class="display-inline-block small-category-label workplaceTypes">On-site &mdash; </span><span class="sort-by-location posting-category small-category-label location">Brookfield, WM / Harborview, WM</span></div></a></div>
+<div class="posting" data-qa-posting-id="00000000-0000-4000-8000-000000000022"><a class="posting-title" href="x"><h5 data-qa="posting-name">Help Desk Lead</h5>
+<div class="posting-categories"><span class="display-inline-block small-category-label workplaceTypes">Remote &mdash; </span><span class="sort-by-location posting-category small-category-label location">Brookfield, WM</span></div></a></div>
+"@
+    'https://jobs.lever.co/examplefintech/00000000-0000-4000-8000-000000000021' = (& $ld '{"@type":"JobPosting","title":"x","datePosted":"2026-11-03","description":"<p>Run the network.</p>"}') -replace 'PAGE', '<div class="section" data-qa="salary-range">$71,500 - $93,500 a year</div>'
+    'https://jobs.ashbyhq.com/exampleoutfitters' = '<script>window.__appData = {"organization":{"name":"Example Outfitters"},"jobBoard":{"jobPostings":[{"id":"00000000-0000-4000-8000-000000000031","title":"Endpoint Engineer","locationName":"Harborview, WM","workplaceType":"Remote","secondaryLocations":[{"locationName":"Brookfield, WM"}]},{"id":"00000000-0000-4000-8000-000000000032","title":"IT Analyst","locationName":"Harborview, WM","workplaceType":null,"secondaryLocations":[]}]}};</script>'
+    'https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000031' = & $ld '{"@type":"JobPosting","title":"x","datePosted":"2026-11-04","description":"<p>Manage the laptops.</p>","baseSalary":{"currency":"USD","value":{"minValue":71500,"maxValue":93500,"unitText":"YEAR"}}}'
+    'https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000032' = '<html>nothing here</html>'
+}
+$script:fbCalls = @(); $script:fbHome = @{}
+$UserAgent = 'test'; $script:WebTimeout = @{}
+function Invoke-WebRequest {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in, so that no test reaches a real site.')]
+    param([string]$Uri, $UserAgent, [switch]$UseBasicParsing)
+    $null = $UserAgent, $UseBasicParsing
+    $script:fbCalls += $Uri
+    if (-not $script:fbPages.ContainsKey($Uri)) { throw "HTTP 404 from the fake site $Uri" }
+    $end = if ($script:fbHome.ContainsKey($Uri)) { $script:fbHome[$Uri] } else { $Uri }
+    [pscustomobject]@{ BaseResponse = [pscustomobject]@{ ResponseUri = [uri]$end }
+                       RawContentStream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($script:fbPages[$Uri])) }
+}
+function Invoke-WithRetry { param([scriptblock]$Action, [string]$Label) $null = $Label; & $Action }
+function Invoke-Json { param([string]$Uri) $null = $Uri; if ($script:fbReply) { return $script:fbReply }; throw 'HTTP 503 from the fake API' }
+$script:testLog = @()
+function Write-Log {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the collector''s own Write-Log; records lines instead of printing them.')]
+    param([string]$Message, [string]$Level = 'INFO')
+    $script:testLog += "[$Level] $Message"
+}
+$script:fbReply = $null
+$fbGh = @{ Company = 'Example Biotech'; Token = 'examplebio' }; $fbLv = @{ Company = 'Example Fintech'; Token = 'examplefintech' }; $fbAb = @{ Company = 'Example Outfitters'; Board = 'exampleoutfitters' }
+$b = @(Get-GreenhouseJobs $fbGh)
+Check 'Greenhouse page: every page, each posting once' (($b | ForEach-Object Key) -join ' ') 'Greenhouse|101 Greenhouse|102 Greenhouse|103'
+Check 'Greenhouse page: title, place and date' ('{0}|{1}|{2}' -f $b[1].Title, $b[1].Location, $b[1].Posted) ('Caf' + [char]0xE9 + ' Lead & Host|Brookfield, WM|2026-11-02')
+Check 'fallback: a warning names the reason and the page' (@($script:testLog | Where-Object { $_ -like '[[]WARN] *Greenhouse Example Biotech : the job list failed (HTTP 503*public board page instead, 3 postings' }).Count) 1
+Check 'fallback: text is not fetched with the list' ('{0}|{1}' -f $b[0].Content, $script:fbCalls.Count) '|2'
+Add-BoardPageDetail $b[0]
+Check 'Greenhouse posting page: text, pay and date' ('{0}|{1}|{2}' -f ($b[0].Content -like 'We grow cells.*Run the servers.*'), $b[0].Pay, $b[0].Posted) 'True|$71,500 - $93,500|2026-11-02'
+Check 'Greenhouse posting page: closing text counts' $b[0].NeedsLicence $true
+
+$b = @(Get-LeverJobs $fbLv)
+Check 'Lever page: keys'                  (($b | ForEach-Object Key) -join ' ') 'Lever|00000000-0000-4000-8000-000000000021 Lever|00000000-0000-4000-8000-000000000022'
+Check 'Lever page: title and every place' ('{0}|{1}' -f $b[0].Title, $b[0].Location) 'Systems & Network Administrator|Brookfield, WM | Harborview, WM'
+Check 'Lever page: remote'                $b[1].Location 'Remote | Brookfield, WM'
+Add-BoardPageDetail $b[0]
+Check 'Lever posting page: text, pay and date' ('{0}|{1}|{2}' -f $b[0].Content, $b[0].Pay, $b[0].Posted) 'Run the network.|$71,500 - $93,500|2026-11-03'
+
+$b = @(Get-AshbyJobs $fbAb)
+Check 'Ashby page: keys'                  (($b | ForEach-Object Key) -join ' ') 'Ashby|00000000-0000-4000-8000-000000000031 Ashby|00000000-0000-4000-8000-000000000032'
+Check 'Ashby page: places and address'    ('{0}|{1}' -f $b[0].Location, $b[0].Url) 'Remote | Harborview, WM | Brookfield, WM|https://jobs.ashbyhq.com/exampleoutfitters/00000000-0000-4000-8000-000000000031'
+Add-BoardPageDetail $b[0]
+Check 'Ashby posting page: text, pay and date' ('{0}|{1}|{2}' -f ($b[0].Content -like '*Manage the laptops.'), $b[0].Pay, $b[0].Posted) 'True|$71,500 - $93,500 per year|2026-11-04'
+$script:testLog = @()
+Add-BoardPageDetail $b[1]
+Check 'posting page with no text is a warning' (@($script:testLog | Where-Object { $_ -like '[[]WARN] *had no posting text*' }).Count) 1
+
+$fbTry = { param([scriptblock]$Run) try { $null = & $Run; 'returned' } catch { $_.Exception.Message } }
+$script:fbHome['https://job-boards.greenhouse.io/examplebio'] = 'https://careers.example.test/jobs'
+$script:testLog = @()
+Check 'fallback: an employer''s own site is not read, the first error stands' (& $fbTry { Get-GreenhouseJobs $fbGh }) 'HTTP 503 from the fake API'
+Check 'fallback: the log says where the page went' (@($script:testLog | Where-Object { $_ -like '*could not be read either (the page sends visitors to careers.example.test)*' }).Count) 1
+$script:fbHome = @{}
+$script:fbPages['https://jobs.lever.co/examplefintech'] = '<html>We have no openings.</html>'
+Check 'Lever page: no rows is a failure, not an empty board' (& $fbTry { Get-LeverJobs $fbLv }) 'HTTP 503 from the fake API'
+$script:fbPages.Remove('https://job-boards.greenhouse.io/examplebio?page=2')
+$script:testLog = @()
+Check 'Greenhouse page: a failed later page keeps the rest' @(Get-GreenhouseJobs $fbGh).Count 2
+Check 'Greenhouse page: and says what is missing' (@($script:testLog | Where-Object { $_ -like '[[]WARN] *board says 3 postings but 2 were read' }).Count) 1
+$script:fbReply = 'an error page'
+Check 'Greenhouse: a reply that is not a job list falls back' @(Get-GreenhouseJobs $fbGh).Count 2
+Check 'Lever: a reply that is not a job list fails'    (& $fbTry { Get-LeverJobs $fbLv }) 'the API answered with no jobs list'
+$script:fbReply = [pscustomobject]@{ ok = $false; error = 'Document not found' }
+Check 'Lever: an error object is not a posting'        (& $fbTry { Get-LeverJobs $fbLv }) 'the API answered with no jobs list'
+$script:fbCalls = @(); $script:fbReply = [pscustomobject]@{ jobs = @() }
+Check 'fallback: an empty list that answered is believed' ('{0}|{1}' -f @(Get-GreenhouseJobs $fbGh).Count, $script:fbCalls.Count) '0|0'
+Remove-Item Function:\Invoke-Json, Function:\Write-Log, Function:\Invoke-WebRequest, Function:\Invoke-WithRetry
 
 # ---- JOBVITE, added 1.19.0 ---------------------------------------------------
 # Fixtures follow the markup two real boards serve, with invented employers and
