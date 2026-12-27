@@ -40,7 +40,7 @@ That is what the test suite is for.
 | `JobSweep.local.example.psd1` | ✅ | A worked geography for a fictional state (Westmark) with placeholder employers. Copy it and replace every name. |
 | `Find-JobSweepSources.ps1` | ✅ | The source scout. Turns careers URLs, company names or an employer list into `Sources` entries you can paste, finding careers pages on the way. See [Finding new sources](#finding-new-sources). |
 | `Find-JobSweepEmployers.ps1` | ✅ | Employer discovery. Lists employers in your zone from public datasets, for the scout to work through. See [Finding employers](#finding-employers). |
-| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1337 cases, no network. |
+| `Test-JobSweepFilters.ps1` | ✅ | The regression suite. 1363 cases, no network. |
 | `Test-JobSweepLint.ps1` | ✅ | Lints every script with PSScriptAnalyzer, exactly as CI does. Fails on errors and warnings. |
 | `JobSweep.Summary.ps1` | ✅ | The summary banner the tests, lint and scout end with. See [Tests](#tests). |
 | `PSScriptAnalyzerSettings.psd1` | ✅ | Lint rules for PSScriptAnalyzer: which rules are off and why. Read by the command line and the VS Code PowerShell extension. |
@@ -152,6 +152,9 @@ iCIMS|1234
 # or the posting's URL; tracking parameters after ? are ignored
 https://jobs.example.org/careers/9012-systems-engineer
 ```
+
+Employers on the same provider can use the same number (two can each have an
+`ADP|X-1001`). A `Source|ReqId` line matches both, so use the URL when that matters.
 
 The file is optional and is ignored by git. A line that is neither a URL nor a
 `Source|ReqId` key is reported as a warning in the log, not silently skipped.
@@ -377,7 +380,7 @@ summary still prints.
 
 ```text
 ########################################################################
-##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2674  Fail 0  Skip 0
+##  Test-JobSweepFilters.ps1 -BothEditions  |  PASS  |  Pass 2726  Fail 0  Skip 0
 ########################################################################
 Target:  .\Invoke-JobSweep.ps1
 Run:     2026-11-19 09:15
@@ -385,11 +388,11 @@ PS:      Core 7.4.6
 
 Edition        Version        Profile                                               Pass Fail Skipped Result
 -------        -------        -------                                               ---- ---- ------- ------
-powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1337    0       0 PASS
-pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1337    0       0 PASS
+powershell.exe 5.1.26100.1234 JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1363    0       0 PASS
+pwsh           7.4.6          JobSweep.targeting.psd1 + JobSweep.local.example.psd1 1363    0       0 PASS
 
 ########################################################################
-##  RESULT: PASS  (Pass 2674  Fail 0  Skip 0)
+##  RESULT: PASS  (Pass 2726  Fail 0  Skip 0)
 ########################################################################
 ```
 
@@ -428,6 +431,17 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.1** (2026-12-26): a new posting is no longer hidden because another employer
+  used the same number.
+  - The sweep remembered a posting by provider and number. On Workday, ADP, iCIMS,
+    UltiPro, Dayforce and SuccessFactors each employer numbers its own postings, so a
+    second employer's X-1001 counted as already seen. The employer is now part of the key.
+  - `_seen.json` is carried over by itself. An old entry still counts until its
+    employer has been read once, and keeps its date.
+  - If two employers share an old entry on that first run, nothing says whose it was,
+    so both postings are reported once more.
+  - The candidates and screened files, and `_applied.txt`, keep their format.
+  - 26 new regression cases (1363), five of them runs of the whole collector.
 - **1.23.0** (2026-12-25): an Oracle Taleo provider.
   - Taleo career sections are read, with the date, place, full text and the pay from
     the employer's own fields. Profile key: `BaseUrl`,

@@ -254,6 +254,9 @@
     https://<co>.taleo.net/careersection/<section>), both the newer kind that lists
     postings as JSON and the older kind that keeps them in the page, with the site map
     and posting pages as failover; the scout and finder recognise it.
+    1.23.1 (2026-12-26): a posting is remembered by its employer as well as its number.
+    Two employers using the same number used to hide the second one's posting as already
+    seen. An existing _seen.json is carried over as each employer is next read.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -286,7 +289,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.0'
+$JobSweepVersion = '1.23.1'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1474,11 +1477,88 @@ function Read-AppliedList {
     return @{ Keys = $keys; Urls = $urls; Bad = $bad }
 }
 
+function Get-PostingScope {
+    <# Whose numbering a source's posting numbers belong to, or '' when the provider
+       numbers postings for all its employers together. Added 1.23.1: Workday, iCIMS,
+       ADP and others let every employer count for itself, so two employers had a
+       posting X-1001 and the second was hidden as already seen. Two career sites of one
+       Workday tenant share their numbers, and still count as one. Oracle, Eightfold
+       and Taleo carry the employer in the ReqId itself. Pure. #>
+    param([hashtable]$Src)
+    $get = { param($k) if ($Src.ContainsKey($k) -and $Src[$k]) { ([string]$Src[$k]).Trim() } else { '' } }
+    $s = switch ([string]$Src.Provider) {
+        'Workday'        { & $get 'Tenant' }
+        'UltiPro'        { & $get 'Tenant' }
+        'Dayforce'       { & $get 'Namespace' }
+        'ADP'            { $my = & $get 'MyJobs'; if ($my) { $my } else { & $get 'Cid' } }
+        'iCIMS'          { (& $get 'BaseUrl') -replace '(?i)^https?://', '' -replace '/.*$', '' }
+        'SuccessFactors' { (& $get 'BaseUrl') -replace '(?i)^https?://', '' -replace '/.*$', '' }
+        default          { '' }
+    }
+    return ([string]$s).ToLowerInvariant()
+}
+
+function Test-SeenPosting {
+    <# True when an earlier run reported this posting. State written before 1.23.1 has
+       keys with no employer in them. Such a key still counts until its employer has
+       been read once under the new keys (its _scope mark), unless two employers in
+       this run share the number: then nothing says whose it was, and showing a
+       posting twice costs less than hiding one. Pure. #>
+    param($Posting, [hashtable]$Seen, [hashtable]$Shared)
+    if ($Seen.ContainsKey([string]$Posting.Key)) { return $true }
+    if (-not $Posting.Scope) { return $false }
+    $old = "$($Posting.Source)|$($Posting.ReqId)"
+    return ($Seen.ContainsKey($old) -and -not $Seen.ContainsKey("_scope|$($Posting.Source)|$($Posting.Scope)") -and -not $Shared.ContainsKey($old))
+}
+
+function Get-SharedNumber {
+    <# The old-style keys that more than one employer uses in this run. Pure. #>
+    param([object[]]$Posting)
+    $first = @{}; $shared = @{}
+    foreach ($p in @($Posting | Where-Object { $_ -and $_.Scope })) {
+        $old = "$($p.Source)|$($p.ReqId)"
+        if (-not $first.ContainsKey($old)) { $first[$old] = $p.Scope } elseif ($first[$old] -ne $p.Scope) { $shared[$old] = $true }
+    }
+    return $shared
+}
+
+function Add-SeenPosting {
+    <# Records a run's postings in the state table, and returns how many entries that
+       added. A posting known by its old key keeps the date it was first seen. #>
+    param([object[]]$Posting, [hashtable]$Seen, [hashtable]$Shared, [string]$Stamp)
+    $before = $Seen.Count; $marks = @{}
+    foreach ($p in @($Posting | Where-Object { $_ })) {
+        if ($p.Scope) { $marks["_scope|$($p.Source)|$($p.Scope)"] = $true }
+        if ($Seen.ContainsKey([string]$p.Key)) { continue }
+        $Seen[[string]$p.Key] = if (Test-SeenPosting $p $Seen $Shared) { $Seen["$($p.Source)|$($p.ReqId)"] } else { $Stamp }
+    }
+    # Marked last: a mark ends the use of the old keys, and the rows above still need them.
+    foreach ($m in $marks.Keys) { if (-not $Seen.ContainsKey($m)) { $Seen[$m] = $Stamp } }
+    return ($Seen.Count - $before)
+}
+
+function Save-SeenState {
+    <# Writes the state file. A failure is an ERROR in the log, not a stop. #>
+    param([hashtable]$Seen, [string]$Path)
+    try {
+        $Seen | ConvertTo-Json -Depth 3 | Out-File -FilePath $Path -Encoding UTF8
+        Write-Log "State updated: $(Get-SeenCount $Seen) requisitions now tracked."
+    } catch {
+        Write-Log "Could not write the state file -- the next run will re-report these postings. $($_.Exception.Message)" 'ERROR'
+    }
+}
+
+function Get-SeenCount {
+    <# Postings in the state table, without the _scope marks. Pure. #>
+    param([hashtable]$Seen)
+    return @($Seen.Keys | Where-Object { $_ -notlike '_scope|*' }).Count
+}
+
 function Test-AppliedPosting {
     <# True when a posting is on the applied list, by key or by URL. #>
     param($Posting, $Applied)
     if ($null -eq $Posting -or $null -eq $Applied) { return $false }
-    if ($Posting.Key -and $Applied.Keys.Contains([string]$Posting.Key)) { return $true }
+    if ($Posting.ReqId -and $Applied.Keys.Contains("$($Posting.Source)|$($Posting.ReqId)")) { return $true }
     $u = ConvertTo-AppliedUrl ([string]$Posting.Url)
     return [bool]($u -and $Applied.Urls.Contains($u))
 }
@@ -1558,6 +1638,7 @@ function New-Posting {
     param($Source,$Company,$Title,$Location,$Url,$ReqId,$Posted,$Content)
     [pscustomobject][ordered]@{
         Key         = "$Source|$ReqId"
+        Scope       = ''
         Source      = $Source
         Company     = $Company
         Title       = ($Title -replace '\s+',' ').Trim()
@@ -4898,7 +4979,7 @@ if (Test-Path $stateFile) {
         foreach ($p in $raw.PSObject.Properties) { $seen[$p.Name] = $p.Value }
     } catch { Write-Log "Could not read state file; treating every posting as new. $($_.Exception.Message)" 'WARN' }
 }
-Write-Log "State: $($seen.Count) requisitions previously seen."
+Write-Log "State: $(Get-SeenCount $seen) requisitions previously seen."
 
 # Applied list, added 2026-11-24 (1.16.0). Optional: no file means no list. A file
 # that exists but cannot be read is a WARN, never a reason to stop the sweep.
@@ -4949,6 +5030,8 @@ foreach ($src in $sources) {
             'Taleo'     { $got = @(Get-TaleoJobs $src) }
         }
         Write-Log "   $($got.Count) postings"
+        $scope = Get-PostingScope $src
+        if ($scope) { foreach ($p in $got) { $p.Scope = $scope; $p.Key = "$($p.Source)|$scope|$($p.ReqId)" } }
         $all += $got
     } catch {
         Write-Log "   FAILED $($src.Company): $($_.Exception.Message)" 'ERROR'
@@ -4964,9 +5047,15 @@ if (@($script:MicrosoftRetry).Count -gt 0) {
 if ($all.Count -eq 0) { Write-Log 'No postings retrieved. Nothing to do.' 'WARN'; Complete-Run; exit $script:ExitCode }
 
 # --- new only -------------------------------------------------------------
-$new = @($all | Where-Object { -not $seen.ContainsKey($_.Key) })
+$shared = Get-SharedNumber $all
+$new = @($all | Where-Object { -not (Test-SeenPosting $_ $seen $shared) })
 Write-Log "$($all.Count) postings retrieved, $($new.Count) not seen before." 'OK'
-if ($new.Count -eq 0) { Write-Log 'Nothing new since the last run.' 'OK'; Complete-Run; exit $script:ExitCode }
+if ($new.Count -eq 0) {
+    Write-Log 'Nothing new since the last run.' 'OK'
+    # Postings known by their old keys are carried over to the new ones on a quiet day too.
+    if (-not $DryRun -and (Add-SeenPosting $all $seen $shared $logStamp.Substring(0, 15)) -gt 0) { Save-SeenState $seen $stateFile }
+    Complete-Run; exit $script:ExitCode
+}
 
 # --- title and location screen (cheap, runs before detail fetches) --------
 $appliedHits = 0
@@ -5178,13 +5267,8 @@ if ($candidates.Count -gt 0) {
 if ($DryRun) {
     Write-Log 'DryRun: state file NOT updated.'
 } else {
-    try {
-        foreach ($p in $new) { $seen[$p.Key] = $stamp }
-        $seen | ConvertTo-Json -Depth 3 | Out-File -FilePath $stateFile -Encoding UTF8
-        Write-Log "State updated: $($seen.Count) requisitions now tracked."
-    } catch {
-        Write-Log "Could not write the state file -- the next run will re-report these postings. $($_.Exception.Message)" 'ERROR'
-    }
+    $null = Add-SeenPosting $all $seen $shared $stamp
+    Save-SeenState $seen $stateFile
 }
 
 Complete-Run
