@@ -434,6 +434,12 @@ decide what ships.
 
 ## Changelog
 
+- **1.24.2** (2026-12-27): Greenhouse postings have the right date and clean text.
+  - The posted date was the last edit, so a posting from months ago could look days old.
+    It is now the date the posting was first published.
+  - The posting text still had HTML tags in it, which could hide a phrase from the
+    screens. It is now plain text.
+  - 4 new regression cases (1456).
 - **1.24.1** (2026-12-27): pay with "USD" after the figure is found.
   - "$71,500 USD to $93,500 USD" was reported as blank, so the pay floor didn't apply to
     those postings.
