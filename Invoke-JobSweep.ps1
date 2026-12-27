@@ -274,6 +274,8 @@
     place are read. They used to fail with "none could be read".
     1.23.7 (2026-12-27): Lever postings are read in full: every place instead of the first
     one, the remote setting, the employer's pay range, and the closing text.
+    1.24.0 (2026-12-27): when a Greenhouse, Lever or Ashby job list stops answering, the
+    employer's public job page is read instead and a warning says so.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -306,7 +308,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.7'
+$JobSweepVersion = '1.24.0'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1751,10 +1753,194 @@ function Get-JsonValue {
     return $null
 }
 
+# ---- Public board pages, the fallback for a list API (1.24.0) ----------------
+# Greenhouse, Lever and Ashby each publish the same board twice: as an API, which
+# is read first, and as the page visitors see. When the API stops answering, the
+# page is read once instead and a warning says so. The ids are the same on both, so
+# nothing already seen comes back as new. The page has no posting text, so that is
+# fetched from the posting's own page, and only for the postings that pass the
+# title and place screens. robots.txt on all three hosts allows these pages.
+
+function Get-BoardPage {
+    <# A public page as @{ Html; Uri }, with Uri the address it ended up at. Throws
+       when that is off the provider's own host: some employers send visitors on to
+       a site of their own, which this cannot read. -Once skips the retries. #>
+    param([string]$Uri, [string]$HostPattern, [switch]$Once)
+    $t = $script:WebTimeout
+    $get = { Invoke-WebRequest -Uri $Uri -UserAgent $UserAgent -UseBasicParsing @t }
+    $r = if ($Once) { & $get } else { Invoke-WithRetry -Label (($Uri -split '\?')[0]) -Action $get }
+    # Windows PowerShell 5.1 has the final address in ResponseUri, PowerShell 7 in RequestMessage.
+    $base = $r.BaseResponse
+    $end = Get-JsonValue $base 'ResponseUri'
+    if (-not $end) { $end = Get-JsonValue (Get-JsonValue $base 'RequestMessage') 'RequestUri' }
+    if (-not $end) { $end = [uri]$Uri }
+    if ($end.Host -notmatch $HostPattern) { throw "the page sends visitors to $($end.Host)" }
+    return @{ Html = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()); Uri = $end.AbsoluteUri }
+}
+
+function Get-JsonBlock {
+    <# The object or list that follows "Name": in a page, as its own JSON text, or ''
+       when it is missing or cut short. Brackets inside strings are not counted. Pure. #>
+    param([string]$Text, [string]$Name)
+    $m = [regex]::Match([string]$Text, '"' + [regex]::Escape($Name) + '"\s*:\s*(?=[\[{])')
+    if (-not $m.Success) { return '' }
+    $start = $m.Index + $m.Length
+    $depth = 0
+    foreach ($x in [regex]::new('"[^"\\]*(?:\\.[^"\\]*)*"|[\[\]{}]').Matches($Text, $start)) {
+        if ($x.Value -eq '[' -or $x.Value -eq '{') { $depth++ }
+        elseif ($x.Value -eq ']' -or $x.Value -eq '}') {
+            $depth--
+            if ($depth -eq 0) { return $Text.Substring($start, $x.Index + 1 - $start) }
+        }
+    }
+    return ''
+}
+
+function Get-LdPosting {
+    <# The JobPosting block of a posting page, or $null when there is none. Pure. #>
+    param([string]$Html)
+    foreach ($m in [regex]::Matches([string]$Html, '(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>')) {
+        $j = $null
+        try { $j = $m.Groups[1].Value | ConvertFrom-Json }
+        catch { Write-Verbose "an ld+json block did not parse: $($_.Exception.Message)"; continue }
+        foreach ($o in @($j)) { if ([string](Get-JsonValue $o '@type') -eq 'JobPosting') { return $o } }
+    }
+    return $null
+}
+
+function Read-ListOrBoardPage {
+    <# The provider's list, or its public board page when the list fails. The list's
+       own error is the one reported when the page fails as well. #>
+    param([string]$Label, [scriptblock]$List, [scriptblock]$Page)
+    try { return @(& $List) }
+    catch {
+        $first = $_
+        $rows = @()
+        try { $rows = @(& $Page) }
+        catch {
+            Write-Log "   $Label : the public board page could not be read either ($($_.Exception.Message))" 'WARN'
+            throw $first
+        }
+        Write-Log "   $Label : the job list failed ($($first.Exception.Message)); read the public board page instead, $($rows.Count) postings" 'WARN'
+        return $rows
+    }
+}
+
+function New-BoardPagePosting {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Builds a posting object in memory; it changes no system state.')]
+    param([string]$Provider, [string]$Company, $Row)
+    $p = New-Posting -Source $Provider -Company $Company -Title $Row.Title -Location $Row.Location `
+             -Url $Row.Url -ReqId $Row.Id -Posted $Row.Posted -Content ''
+    return ($p | Add-Member -NotePropertyName DetailPath -NotePropertyValue $Row.Page -PassThru)
+}
+
+function Add-BoardPageDetail {
+    <# Text, pay and date of a posting that came from a public board page. #>
+    param($Posting)
+    try {
+        $h = (Get-BoardPage $Posting.DetailPath '(?i)(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com)$').Html
+        $d = switch ($Posting.Source) {
+            'Greenhouse' { ConvertFrom-GreenhousePage $h }
+            'Lever'      { ConvertFrom-LeverPage $h }
+            'Ashby'      { ConvertFrom-AshbyPage $h }
+        }
+        if ($null -eq $d) {
+            Write-Log "  detail for $($Posting.Company) / $($Posting.Title) had no posting text in its page" 'WARN'
+        } else {
+            $Posting.Content = $d.Content
+            if ($d.Posted -and -not $Posting.Posted) { $Posting.Posted = ConvertTo-PostedDate $d.Posted }
+            $Posting.Pay          = if ($d.Pay) { $d.Pay } else { Get-PayRange $d.Content }
+            $Posting.Degree       = Get-DegreeFlag $d.Content
+            $Posting.NeedsLicence = [bool](Test-LicenceRequired $d.Content)
+        }
+    } catch {
+        Write-Log "  detail fetch failed for $($Posting.Company) / $($Posting.Title): $($_.Exception.Message)" 'WARN'
+    }
+    Start-Sleep -Milliseconds $script:Throttle
+}
+
+# ---- Greenhouse -------------------------------------------------------------
+
+function ConvertFrom-GreenhouseBoard {
+    <# One page of a public Greenhouse board as @{ Total; Pages; Rows }, or $null
+       when the page holds no job list. Its updated_at moves almost daily for every
+       posting, so the date is published_at. Pure. #>
+    param([string]$Html)
+    $t = Get-JsonBlock $Html 'jobPosts'
+    if (-not $t) { return $null }
+    $j = $t | ConvertFrom-Json
+    $rows = @()
+    foreach ($x in @(Get-JsonValue $j 'data')) {
+        if ($null -eq $x) { continue }
+        $rows += @{ Id = [string](Get-JsonValue $x 'id'); Title = [string](Get-JsonValue $x 'title'); Location = [string](Get-JsonValue $x 'location')
+                    Url = [string](Get-JsonValue $x 'absolute_url'); Posted = (Get-JsonValue $x 'published_at'); Page = '' }
+    }
+    return @{ Total = [int](Get-JsonValue $j 'total'); Pages = [int](Get-JsonValue $j 'total_pages'); Rows = $rows }
+}
+
+function ConvertFrom-GreenhousePage {
+    <# A Greenhouse posting page as @{ Content; Posted; Pay }, or $null. The pay
+       ranges are kept apart from the text there, so they are put back after it. Pure. #>
+    param([string]$Html)
+    $t = Get-JsonBlock $Html 'jobPost'
+    if (-not $t) { return $null }
+    $j = $t | ConvertFrom-Json
+    $body = Convert-HtmlToText ((@('introduction', 'content', 'conclusion') | ForEach-Object { [string](Get-JsonValue $j $_) }) -join "`n<br>")
+    if (-not $body) { return $null }
+    foreach ($r in @(Get-JsonValue $j 'pay_ranges')) {
+        if ($null -eq $r) { continue }
+        $two = foreach ($k in 'min', 'max') {
+            $v = [string](Get-JsonValue $r $k)
+            if ($v -match '^\d+(\.\d+)?$' -and [string](Get-JsonValue $r 'currency_type') -in '', 'USD') { '$' + (Format-AshbyAmount $v) } else { $v }
+        }
+        if ($two[0] -and $two[1]) { $body += "`n`n" + ('{0} {1} - {2}' -f [string](Get-JsonValue $r 'title'), $two[0], $two[1]).Trim() }
+    }
+    return @{ Content = $body; Posted = (Get-JsonValue $j 'published_at'); Pay = '' }
+}
+
+function Read-GreenhouseBoard {
+    <# The postings of the public board, 50 to a page. #>
+    param($Src)
+    $page = Get-BoardPage "https://job-boards.greenhouse.io/$($Src.Token)" '(?i)(^|\.)greenhouse\.io$' -Once
+    $base = ($page.Uri -split '\?')[0].TrimEnd('/')
+    $b = ConvertFrom-GreenhouseBoard $page.Html
+    if ($null -eq $b) { throw 'the page holds no job list' }
+    $total = $b.Total; $pages = [math]::Min($b.Pages, 200)
+    $rows = [ordered]@{}
+    foreach ($x in $b.Rows) { $rows[$x.Id] = $x }
+    for ($n = 2; $n -le $pages; $n++) {
+        Start-Sleep -Milliseconds $script:Throttle
+        try {
+            $b = ConvertFrom-GreenhouseBoard (Get-BoardPage "$base`?page=$n" '(?i)(^|\.)greenhouse\.io$').Html
+            if ($null -eq $b) { throw 'the page holds no job list' }
+            foreach ($x in $b.Rows) { $rows[$x.Id] = $x }
+        } catch {
+            Write-Log "   Greenhouse $($Src.Company): board page $n of $pages failed ($($_.Exception.Message)); keeping the postings read so far" 'WARN'
+            break
+        }
+    }
+    if ($rows.Count -lt $total) { Write-Log "   Greenhouse $($Src.Company): the board says $total postings but $($rows.Count) were read" 'WARN' }
+    $noTitle = 0
+    foreach ($x in $rows.Values) {
+        if ([string]::IsNullOrWhiteSpace($x.Title)) { $noTitle++; continue }
+        $x.Page = "$base/jobs/$($x.Id)"
+        New-BoardPagePosting 'Greenhouse' $Src.Company $x
+    }
+    if ($noTitle -gt 0) { Write-Log "   Greenhouse $($Src.Company): skipped $noTitle row(s) with no title" 'WARN' }
+}
+
 function Get-GreenhouseJobs {
+    param($Src)
+    return @(Read-ListOrBoardPage "Greenhouse $($Src.Company)" { Read-GreenhouseList $Src } { Read-GreenhouseBoard $Src })
+}
+
+function Read-GreenhouseList {
     param($Src)
     $uri = "https://boards-api.greenhouse.io/v1/boards/$($Src.Token)/jobs?content=true"
     $r = Invoke-Json $uri
+    # A reply that is not a job list must not read as a board with no postings.
+    if ($null -eq $r -or $r.PSObject.Properties.Name -notcontains 'jobs') { throw 'the API answered with no jobs list' }
     $out = @()
     $noTitle = 0
     foreach ($j in @(Get-JsonValue $r 'jobs')) {
@@ -1818,9 +2004,48 @@ function ConvertFrom-LeverJob {
               Url = [string](Get-JsonValue $Job 'hostedUrl'); Posted = (Get-JsonValue $Job 'createdAt'); Content = $body; Pay = $pay }
 }
 
+function ConvertFrom-LeverBoard {
+    <# The rows of a public Lever board. Each has its places as "A / B". Pure. #>
+    param([string]$Html, [string]$Token)
+    $rows = @()
+    foreach ($m in [regex]::Matches([string]$Html, '(?is)data-qa-posting-id="([^"]+)"(.*?)(?=data-qa-posting-id="|\z)')) {
+        $id = $m.Groups[1].Value; $row = $m.Groups[2].Value
+        $text = { param($Pattern) ((Convert-HtmlToText ([regex]::Match($row, $Pattern).Groups[1].Value)) -replace '\s+', ' ').Trim() }
+        $url = "https://jobs.lever.co/$Token/$id"
+        $rows += @{ Id = $id; Title = (& $text '(?is)<h5\b[^>]*data-qa="posting-name"[^>]*>(.*?)</h5>')
+                    Location = (ConvertTo-LeverPlace ((& $text '(?is)<span\b[^>]*class="[^"]*\blocation\b[^"]*"[^>]*>(.*?)</span>') -split ' / ') (& $text '(?is)<span\b[^>]*class="[^"]*\bworkplaceTypes\b[^"]*"[^>]*>(.*?)</span>'))
+                    Url = $url; Posted = ''; Page = $url }
+    }
+    return $rows
+}
+
+function ConvertFrom-LeverPage {
+    <# A Lever posting page as @{ Content; Posted; Pay }, or $null. Pure. #>
+    param([string]$Html)
+    $o = Get-LdPosting $Html
+    $body = Convert-HtmlToText ([string](Get-JsonValue $o 'description'))
+    if (-not $body) { return $null }
+    $sr = [regex]::Match([string]$Html, '(?is)<div\b[^>]*data-qa="salary-range"[^>]*>(.*?)</div>')
+    return @{ Content = $body; Posted = (Get-JsonValue $o 'datePosted'); Pay = (Get-PayRange $sr.Groups[1].Value) }
+}
+
+function Read-LeverBoard {
+    param($Src)
+    $rows = @(ConvertFrom-LeverBoard (Get-BoardPage "https://jobs.lever.co/$($Src.Token)" '(?i)(^|\.)lever\.co$' -Once).Html $Src.Token | Where-Object { $_.Title })
+    if ($rows.Count -eq 0) { throw 'the page lists no postings' }
+    foreach ($x in $rows) { New-BoardPagePosting 'Lever' $Src.Company $x }
+}
+
 function Get-LeverJobs {
     param($Src)
+    return @(Read-ListOrBoardPage "Lever $($Src.Company)" { Read-LeverList $Src } { Read-LeverBoard $Src })
+}
+
+function Read-LeverList {
+    param($Src)
     $r = Invoke-Json "https://api.lever.co/v0/postings/$($Src.Token)?mode=json"
+    # A reply that is not a job list must not read as a board with no postings.
+    if ($r -is [string] -or @($r | Where-Object { $null -ne $_ -and $_.PSObject.Properties.Name -notcontains 'id' }).Count) { throw 'the API answered with no jobs list' }
     $out = @()
     $noTitle = 0
     foreach ($j in @($r)) {
@@ -1919,7 +2144,58 @@ function ConvertFrom-AshbyJob {
               Url = [string](Get-JsonValue $Job 'jobUrl'); Posted = $posted; Content = $body }
 }
 
+function ConvertFrom-AshbyBoard {
+    <# The rows of a public Ashby board, or $null when the page holds no job list.
+       The names differ from the API's, so each row is put in the API's shape and
+       read by the same function. Pure. #>
+    param([string]$Html, [string]$Board)
+    $t = Get-JsonBlock $Html 'jobPostings'
+    if (-not $t) { return $null }
+    $list = $t | ConvertFrom-Json
+    $rows = @()
+    foreach ($x in @($list)) {
+        if ($null -eq $x) { continue }
+        $url = "https://jobs.ashbyhq.com/$Board/$(Get-JsonValue $x 'id')"
+        $a = ConvertFrom-AshbyJob ([pscustomobject]@{
+            id = (Get-JsonValue $x 'id'); title = (Get-JsonValue $x 'title'); location = (Get-JsonValue $x 'locationName')
+            workplaceType = (Get-JsonValue $x 'workplaceType'); jobUrl = $url
+            secondaryLocations = @(Get-JsonValue $x 'secondaryLocations' | ForEach-Object { [pscustomobject]@{ location = (Get-JsonValue $_ 'locationName') } }) })
+        if ($null -ne $a) { $a.Page = $url; $rows += $a }
+    }
+    return @{ Rows = $rows }
+}
+
+function ConvertFrom-AshbyPage {
+    <# An Ashby posting page as @{ Content; Posted; Pay }, or $null. As with the API,
+       only a pay band in US dollars is taken from the pay fields. Pure. #>
+    param([string]$Html)
+    $o = Get-LdPosting $Html
+    $body = Convert-HtmlToText ([string](Get-JsonValue $o 'description'))
+    if (-not $body) { return $null }
+    $bs = Get-JsonValue $o 'baseSalary'; $v = Get-JsonValue $bs 'value'
+    $lo = Get-JsonValue $v 'minValue'; $hi = Get-JsonValue $v 'maxValue'
+    $unit = switch -Regex ([string](Get-JsonValue $v 'unitText')) { '(?i)hour' { 'per hour' } '(?i)year' { 'per year' } }
+    if ([string](Get-JsonValue $bs 'currency') -eq 'USD' -and $unit -and $null -ne $lo -and $null -ne $hi) {
+        $body = 'Pay range: $' + (Format-AshbyAmount $lo) + ' - $' + (Format-AshbyAmount $hi) + " $unit`n`n" + $body
+    }
+    return @{ Content = $body; Posted = (Get-JsonValue $o 'datePosted'); Pay = '' }
+}
+
+function Read-AshbyBoard {
+    param($Src)
+    $board = Get-AshbyBoard $Src
+    $b = ConvertFrom-AshbyBoard (Get-BoardPage "https://jobs.ashbyhq.com/$board" '(?i)(^|\.)ashbyhq\.com$' -Once).Html $board
+    if ($null -eq $b) { throw 'the page holds no job list' }
+    foreach ($x in $b.Rows) { New-BoardPagePosting 'Ashby' $Src.Company $x }
+}
+
 function Get-AshbyJobs {
+    param($Src)
+    $null = Get-AshbyBoard $Src   # a bad board name fails before anything is read
+    return @(Read-ListOrBoardPage "Ashby $($Src.Company)" { Read-AshbyList $Src } { Read-AshbyBoard $Src })
+}
+
+function Read-AshbyList {
     param($Src)
     $board = Get-AshbyBoard $Src
     $r = Invoke-Json "https://api.ashbyhq.com/posting-api/job-board/$board`?includeCompensation=true"
@@ -5260,6 +5536,7 @@ if (-not $SkipDetail) {
                 'Oracle'    { Add-OracleDetail    $p }
                 'Eightfold' { Add-EightfoldDetail $p }
                 'Taleo'     { Add-TaleoDetail     $p }
+                { $_ -in 'Greenhouse', 'Lever', 'Ashby' } { Add-BoardPageDetail $p }
             }
         }
     }

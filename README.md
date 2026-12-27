@@ -215,6 +215,9 @@ Greenhouse, Lever, Workday, iCIMS, UltiPro, ADP (WorkforceNow and MyJobs), Dayfo
 Paylocity, ApplicantPro (isolved Talent Acquisition), SmartRecruiters (public career-site pages), Ashby (public job-board API), Jobvite (public search pages), SAP SuccessFactors (career sites on the employer's own address), Oracle Cloud HCM (career sites, through their REST API), Eightfold (career sites, through their search API), Oracle Taleo (career sections), and the Microsoft careers API. `JobSweep.local.example.psd1` documents where to find the token,
 tenant or board ID for each.
 
+Greenhouse, Lever and Ashby have a fallback. If their job list doesn't answer, JobSweep
+reads the employer's public job page instead and logs a warning.
+
 ## Finding new sources
 
 A job site that aggregates postings has already filtered them, so an employer
@@ -431,6 +434,18 @@ decide what ships.
 
 ## Changelog
 
+- **1.24.0** (2026-12-27): a second way to read Greenhouse, Lever and Ashby.
+  - When one of these job lists stops answering, the employer's public job page is read
+    instead, and the log says so with a warning. Those employers used to be skipped for
+    that run.
+  - The page carries the same posting ids, so nothing you have already seen comes back
+    as new. Posting text and pay are then fetched only for postings that pass your title
+    and location rules.
+  - Greenhouse employers that send visitors to their own careers site can't be read this
+    way. They still fail with the original error.
+  - A Greenhouse or Lever reply that isn't a job list is now an error. It used to look
+    like an employer with no openings.
+  - 26 new regression cases (1447).
 - **1.23.7** (2026-12-27): Lever postings are read in full.
   - A posting open in several places showed only the first one, so your location rules
     could drop a job you wanted. Every place is now read, and a posting marked remote
