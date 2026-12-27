@@ -431,6 +431,13 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.5** (2026-12-26): accented letters and dashes come through on Windows
+  PowerShell 5.1 for every provider.
+  - Greenhouse, Rippling, ADP MyJobs and others don't say which character set their
+    replies use. Windows PowerShell 5.1 then read them as Latin-1, so an accented letter
+    in a title or place arrived as two wrong ones. Replies are now read as UTF-8.
+  - PowerShell 7 was never affected.
+  - 6 new regression cases (1408).
 - **1.23.4** (2026-12-26): ADP MyJobs employers are read in full.
   - One posting with a city and no state stopped the whole employer, so none of its
     postings were read. The run logged it as a failed source.

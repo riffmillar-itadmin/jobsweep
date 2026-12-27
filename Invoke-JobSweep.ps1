@@ -267,6 +267,9 @@
     1.23.4 (2026-12-26): ADP MyJobs employers are read in full. One posting with a city
     and no state stopped the whole employer, and reading stopped at 600 postings. A
     posting abroad now names its country, and one with several places is kept for you to judge.
+    1.23.5 (2026-12-26): accented letters and dashes come through on Windows PowerShell 5.1
+    for every provider read as JSON. Greenhouse, Rippling, ADP MyJobs and others name no
+    character set, and 5.1 then took the text as Latin-1.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -299,7 +302,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.4'
+$JobSweepVersion = '1.23.5'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -748,7 +751,10 @@ $script:WebTimeout = Get-WebTimeoutParameter -HasOperationTimeout (
 function Invoke-Json {
     <# -Headers and -WebSession were added for Dayforce, which wants a CSRF token
        in a header and the cookie that came with it. Both are optional, so every
-       other provider calls this exactly as before. #>
+       other provider calls this exactly as before.
+       The reply's bytes are read as UTF-8, which JSON always is (1.23.5). Many
+       boards name no charset, and Windows PowerShell 5.1 then takes the text as
+       Latin-1. A reply that is not JSON comes back as its text. #>
     param([string]$Uri, [string]$Method = 'Get', $Body, [string]$Label,
           [hashtable]$Headers, [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
     if (-not $Label) { $Label = ($Uri -split '\?')[0] }
@@ -760,7 +766,10 @@ function Invoke-Json {
     }
     if ($Headers)    { $p['Headers']    = $Headers }
     if ($WebSession) { $p['WebSession'] = $WebSession }
-    return Invoke-WithRetry -Label $Label -Action { Invoke-RestMethod @p }
+    $r = Invoke-WithRetry -Label $Label -Action { Invoke-WebRequest -UseBasicParsing @p }
+    $text = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()).TrimStart([char]0xFEFF)
+    try { return ($text | ConvertFrom-Json) }
+    catch { Write-Verbose "$Label : the reply is not JSON: $($_.Exception.Message)"; return $text }
 }
 
 function Invoke-Utf8Json {
