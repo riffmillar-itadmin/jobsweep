@@ -25,14 +25,15 @@ workflow belong in a gitignored `CLAUDE.local.md` beside this file, not here.
   failed commit must not leave a stray tag behind.
 - Sign tags with `git tag -s v<version>`. Create a Release only from the
   existing tag: `gh release create v<version> --verify-tag`.
-- After pushing, check every job in the Tests workflow (filter suite, lint on
+- After pushing, check every job in the Tests workflow (filter suite, module, lint on
   5.1, lint on 7) and report each result.
 
 ## Testing
 
 - The collector supports Windows PowerShell 5.1 and PowerShell 7, and a pass on
-  one says nothing about the other. Before every commit, run both of these:
+  one says nothing about the other. Before every commit, run all of these:
   - `.\Test-JobSweepFilters.ps1 -BothEditions`
+  - `.\Test-JobSweepModule.ps1 -BothEditions`
   - `.\Test-JobSweepLint.ps1 -BothEditions` (or the script under `pwsh` and
     under `powershell.exe`)
 - Every test script, lint run and probe ends with the summary banner from
@@ -47,6 +48,10 @@ workflow belong in a gitignored `CLAUDE.local.md` beside this file, not here.
   counted, never passed vacuously.
 - Add a regression case to `Test-JobSweepFilters.ps1` for every filter bug
   fixed.
+
+- A file the module needs goes in `Get-ModuleFile` in `tools/Build-Module.ps1`.
+  Scripts run from two places, a clone and an installed module: find your files
+  through `Get-JobSweepHome`, never beside the script.
 
 ## PowerShell traps
 

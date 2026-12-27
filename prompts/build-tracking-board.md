@@ -6,9 +6,10 @@ and builds a board you use to track applications.
 
 **How to use it**
 
-1. Fill in **Part 1** below, in a copy rather than this file -- in the repo,
-   `prompts\build-tracking-board.local.md` is gitignored. Leave a line blank
-   to skip it.
+1. Fill in **Part 1** below, in a copy rather than this file.
+   `Initialize-JobSweep` puts one beside your profile, named
+   `build-tracking-board.local.md`; in a clone that name is gitignored. Leave a
+   line blank to skip it.
 2. Give Claude this file and your `Sweeps\` folder:
    - **Claude Code** (or any Claude with file access): run it from the folder
      that holds `Sweeps\`, or say where that folder is.
@@ -122,6 +123,9 @@ browser storage is per-browser and can be cleared.
 can save state that persists, use that for card state. If not, fall back to
 `localStorage` with the same Export and Import buttons.
 
+Follow the layout in Part 3. JobSweep ships an example of the finished board,
+`docs/example-board.html`; read it if you can.
+
 Either way, the posting data (everything from the sweep files) is embedded in
 the page. Only the user's own changes -- stage, notes, dates and card edits --
 are state.
@@ -223,15 +227,16 @@ The progress track, in order:
 - Moving a card to **Applied** records **Date applied** as today. The user can
   edit it. Moving a card back before Applied keeps the date unless the user
   clears it.
-- Cards move by drag and drop and by a stage menu on the card, so the board
-  works with a keyboard and on a phone.
+- Every card carries its stages as a row of buttons: the five progress stages in
+  one group, then Passed, Rejected and Closed in another. The current stage is
+  filled in. That works the same with a mouse, a keyboard and on a phone.
 
 ### Ended: Passed, Rejected, Closed
 
-A second, separate track of three columns sits below the progress track.
+A second, separate section with three groups sits below the cards in progress.
 These are where a card goes when it **stops progressing**, from any stage:
 
-| Column | Meaning | Who decided |
+| Group | Meaning | Who decided |
 |---|---|---|
 | **Passed** | You chose not to pursue it, or withdrew | you |
 | **Rejected** | The employer said no | the employer |
@@ -243,8 +248,9 @@ These are where a card goes when it **stops progressing**, from any stage:
 - **Move back** returns a card to the stage it left, not to New.
 - Moving into Ended offers an optional note (why you passed, what the
   rejection said).
-- The Ended track is collapsible and collapsed by default, with a count of
-  cards in each column visible even when collapsed.
+- The Ended section is collapsible and collapsed by default, with a count of
+  cards in each group visible even when collapsed. The counts follow the search
+  and the filters.
 
 ### Editing a card
 
@@ -272,7 +278,8 @@ Notes work while it is locked; changing what Claude judged does not.
 
 ### Sorting
 
-One sort control applies within every column:
+One sort control sits at the top of the list, beside the number of cards shown
+("12 of 15 shown"):
 
 | Sort | Order | Cards without the value |
 |---|---|---|
@@ -286,8 +293,14 @@ Ties fall back to Date added, newest first. The chosen sort is remembered.
 
 ### Filters
 
-A row of toggle buttons above the board. Active buttons combine with AND,
-the count of matching cards shows on the board, and the choice is remembered.
+The header holds a search box (company and title) and one **Filters** button.
+The button opens a panel of toggle buttons, not checkboxes, and shows how many
+are on. Active filters combine with AND, the list says how many cards match,
+and the choice is remembered. A **Clear** button in the panel turns them all off.
+
+The **stage tiles** are the stage filter: one coloured tile per stage in the
+header, with its count. Clicking a tile shows only that stage; clicking it again
+shows everything.
 
 Default set:
 
@@ -299,12 +312,11 @@ Default set:
 - **Strong match** — score at or above `strong_match_threshold`
 - **Needs review**
 - **No degree required**
-- **Show ended** — off by default; when on, the Ended track opens
+- **Show ended** — off by default; when on, the Ended section opens
 
 Then one button per `custom_filters` entry. Decide each card's match when
 you build the board, from the posting text, and store it with the card -- the
-page does not re-judge. Also add a text search over company, title and
-location.
+page does not re-judge.
 
 The exception is a filter that depends on today's date, such as "Posted this
 week" or "Closes soon". Never store it as a yes or no: it is right on the day
@@ -313,15 +325,32 @@ existing cards are never re-judged. Store the date it depends on (Date posted,
 a closing date) and have the page compare it with today each time it loads.
 It is not an editable field: to change it, correct the date.
 
-The user can hide any default button they do not use; hidden buttons are
-remembered and listed under a **More filters** menu so they can come back.
+### Layout
+
+One page, one column, readable from a phone to a desktop:
+
+1. **Header**: the board's name, when it was last saved, the stage tiles, then
+   the total, the search box and the Filters button. When the page scrolls, the
+   header shrinks to one line that keeps the search and the Filters button.
+2. **How this board is screened**, collapsed: the criteria from Part 1 in words.
+3. **In progress**: the sort control, the count shown, and the cards.
+4. **Ended**, collapsed.
+
+Each stage has one colour and one shape (circle, dot, diamond, triangle, star,
+cross), used on its tile and on its cards, so colour is never the only sign.
 
 ### Each card shows
 
-Company · title · location · original pay text · score, with *Strong match*
-or *Needs review* badges · date added · date applied (once set) · a link to
-the posting · a **Details** toggle with the reasons and the posting text ·
-a free-text **Notes** field that is saved · an **Edit** button.
+- A band in the stage's colour with the company, the title and a stage badge.
+- The original pay text, the work arrangement and location, and the score.
+- Tags: *Strong match* or *Needs review* first, then date posted and the degree
+  requirement. Tags are facts; anything that can be clicked is a button.
+- One or two sentences on why the posting is worth a look or not.
+- **More**, which opens the reasons behind the score, the quotes and the posting
+  text.
+- The stage buttons, date added, date applied (once set), a **Note** button that
+  opens a free-text field that is saved, an **Edit** button, and a link to the
+  posting.
 
 Pay text in particular can be a long sentence ("$90,000–$120,000 plus annual
 bonus, depending on experience"). Badges and tags must wrap their text rather than hold it on

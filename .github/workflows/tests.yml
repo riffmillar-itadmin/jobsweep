@@ -35,6 +35,19 @@ jobs:
         shell: pwsh
         run: ./Test-JobSweepFilters.ps1 -BothEditions
 
+  module:
+    name: Module (5.1 and 7)
+    # Builds the PowerShell Gallery module, imports it and runs every command
+    # against a fake employer, then publishes it to a local folder and back.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run Test-JobSweepModule.ps1 -BothEditions
+        shell: pwsh
+        run: ./Test-JobSweepModule.ps1 -BothEditions
+
   lint:
     name: PSScriptAnalyzer (${{ matrix.shell }})
     # A separate job, so a lint failure never hides a test result or the reverse.

@@ -1,7 +1,7 @@
 # --------------------------------------------------------------------------
 # JobSweep.local.example.psd1 -- a starting point for your own geography
 # --------------------------------------------------------------------------
-# Copy to JobSweep.local.psd1 and edit. THE REAL FILE IS GITIGNORED AND SHOULD
+# Initialize-JobSweep copies this to JobSweep.local.psd1 for you to edit. THE REAL FILE IS GITIGNORED AND SHOULD
 # STAY THAT WAY: it says where you are willing to travel to and which employers
 # you are watching. Both are private, and a published Sources list is a map of
 # your job search.
@@ -10,7 +10,7 @@
 
 @{
 
-# Where Sweeps\ is written. Optional: omit it and output goes beside the script.
+# Where Sweeps\ is written. Optional: omit it and output goes beside this file.
 # The folder must already exist. %VAR% references are expanded; -OutputRoot on
 # the command line overrides this.
 # OutputRoot = '%USERPROFILE%\Documents\JobSweep'
