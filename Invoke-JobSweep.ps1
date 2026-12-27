@@ -264,6 +264,9 @@
     several postings under one requisition number, and once one of them was seen the
     others were hidden. Copies of one posting are reported once. Pay is also found on an
     employer's second and later boards.
+    1.23.4 (2026-12-26): ADP MyJobs employers are read in full. One posting with a city
+    and no state stopped the whole employer, and reading stopped at 600 postings. A
+    posting abroad now names its country, and one with several places is kept for you to judge.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -296,7 +299,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.3'
+$JobSweepVersion = '1.23.4'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -2201,7 +2204,10 @@ function ConvertFrom-AdpMyJobsRequisition {
     <# One row of the MyJobs job list as a posting. The list carries the full
        description and qualifications, so no detail call is needed. reqId is
        ADP's own id, unique across employers; clientRequisitionID is the
-       employer's number and can repeat between employers, so it isn't the key. #>
+       employer's number and can repeat between employers, so it isn't the key.
+       A place is "City, ST" in the United States and "City, Country" elsewhere,
+       and several are joined with " | ", which the location screen knows as a
+       multi-place posting. Some employers leave postingDate out. #>
     param($Req, [string]$Company, [string]$Tenant)
     $id = [string](Get-JsonValue $Req 'reqId')
     $title = [string](Get-JsonValue $Req 'publishedJobTitle')
@@ -2211,10 +2217,15 @@ function ConvertFrom-AdpMyJobsRequisition {
     foreach ($l in @(Get-JsonValue $Req 'requisitionLocations')) {
         $a = Get-JsonValue $l 'address'
         if ($null -eq $a) { continue }
-        $parts = @([string](Get-JsonValue $a 'cityName'), [string](Get-JsonValue (Get-JsonValue $a 'countrySubdivisionLevel1') 'codeValue')) | Where-Object { $_ }
+        $country = Get-JsonValue $a 'country'
+        $area = if ([string](Get-JsonValue $country 'codeValue') -in @('', 'US', 'USA')) { [string](Get-JsonValue (Get-JsonValue $a 'countrySubdivisionLevel1') 'codeValue') }
+                else { @([string](Get-JsonValue $country 'longName'), [string](Get-JsonValue $country 'codeValue')) | Where-Object { $_ } | Select-Object -First 1 }
+        # @() around the whole pipeline: a single part would otherwise come back as a
+        # string with no Count, which stopped the employer (1.23.4).
+        $parts = @(@([string](Get-JsonValue $a 'cityName'), $area) | Where-Object { $_ })
         if ($parts.Count) { $places += ($parts -join ', ') }
     }
-    $loc = (@($places | Select-Object -Unique) -join '; ')
+    $loc = (@($places | Select-Object -Unique) -join ' | ')
     $html = ([string](Get-JsonValue $Req 'jobDescription')) + "`n" + ([string](Get-JsonValue $Req 'jobQualifications'))
     $text = Convert-HtmlToText $html
     $url = "https://myjobs.adp.com/$Tenant/cx/job-details?reqId=$id"
@@ -2240,13 +2251,13 @@ function Get-AdpMyJobs {
     $h = @{ Accept = 'application/json'; myjobstoken = $token }
     $sel = 'reqId,jobTitle,publishedJobTitle,jobDescription,jobQualifications,clientRequisitionID,postingDate,requisitionLocations'
     $base = 'https://my.adp.com/myadp_prefix/mycareer/public/staffing/v1/job-requisitions/apply-custom-filters'
-    $top = 20
+    $top = 100
     $out = @()
     $ids = @{}
     $skip = 0
     $total = $null
     $page = 0
-    while ($page -lt 30) {
+    while ($page -lt 100) {
         $page++
         $r = Invoke-Json -Uri ($base + '?$select=' + $sel + '&$top=' + $top + '&$skip=' + $skip + '&$filter=&tz=UTC') -Headers $h -Label "$($Src.Company) MyJobs list"
         if ($null -eq $total) { $total = Get-JsonValue $r 'count' }

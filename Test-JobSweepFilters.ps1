@@ -2771,6 +2771,16 @@ Check 'MyJobs row: a DateTime posted as a date' (ConvertFrom-AdpMyJobsRequisitio
 Check 'MyJobs row: no title, no posting'        ($null -eq (ConvertFrom-AdpMyJobsRequisition ([pscustomobject]@{ reqId = '1' }) 'X' 'x')) $true
 $mjNoPlace = ConvertFrom-AdpMyJobsRequisition ([pscustomobject]@{ reqId = '2'; jobTitle = 'Help Desk Analyst' }) 'X' 'x'
 Check 'MyJobs row: no location, still read'     ('{0}|{1}' -f $mjNoPlace.Title, $mjNoPlace.Location) 'Help Desk Analyst|'
+# 1.23.4: a place with one part stopped the whole employer.
+$mjAt = { param($City, $State, $Country, $CountryName) [pscustomobject]@{ address = [pscustomobject]@{ cityName = $City
+    countrySubdivisionLevel1 = [pscustomobject]@{ codeValue = $State }; country = [pscustomobject]@{ codeValue = $Country; longName = $CountryName } } } }
+foreach ($c in @(@('city, no state', @((& $mjAt 'Harborview' '' 'USA' 'United States')), 'Harborview'), @('state, no city', @((& $mjAt '' 'WM' 'USA' 'United States')), 'WM'),
+                 @('nothing at all', @((& $mjAt '' '' 'USA' 'United States')), ''), @('abroad, no state', @((& $mjAt 'Remote' '' 'EAS' 'Eastland')), 'Remote, Eastland'),
+                 @('abroad, country not region', @((& $mjAt 'Northport' 'EAS-NP' 'EAS' 'Eastland')), 'Northport, Eastland'),
+                 @('several places', @((& $mjAt 'Springfield' 'IL' 'USA' 'United States'), (& $mjAt 'Harborview' 'WM' 'USA' 'United States')), 'Springfield, IL | Harborview, WM'))) {
+    $mjReq.requisitionLocations = $c[1]
+    Check "MyJobs place: $($c[0])"              (ConvertFrom-AdpMyJobsRequisition $mjReq 'Example' 'examplecareers').Location $c[2]
+}
 
 $script:testLog = @()
 function Write-Log {
@@ -2798,12 +2808,13 @@ Check 'MyJobs: no WorkforceNow call'            (@($script:mjCalls | Where-Objec
 Check 'MyJobs: token kept out of labels and urls' (@(@($script:mjLabels) + @($script:mjCalls) | Where-Object { $_ -like '*tok-example*' }).Count) 0
 Check 'MyJobs: no warning when all read'        (@($script:testLog | Where-Object { $_.StartsWith('[WARN]') }).Count) 0
 
-# paging: 45 postings at 20 a page is three list calls, then it stops on count
-$script:mjCalls = @(); $script:mjTotal = 45
-$mj45 = @(Get-AdpMyJobs $mjSrc)
-Check 'MyJobs paging: every posting read'       $mj45.Count 45
-Check 'MyJobs paging: stops on count'           (@($script:mjCalls | Where-Object { $_ -like '*apply-custom-filters*' }).Count) 3
-Check 'MyJobs paging: skip moves on'            (($script:mjCalls | Where-Object { $_ -like '*apply-custom-filters*' } | ForEach-Object { [regex]::Match($_, '\$skip=\d+').Value }) -join ',') '$skip=0,$skip=20,$skip=40'
+# paging: 745 postings at 100 a page is eight list calls, then it stops on count.
+# Reading stopped at 600 before 1.23.4.
+$script:mjCalls = @(); $script:mjTotal = 745
+$mj745 = @(Get-AdpMyJobs $mjSrc)
+Check 'MyJobs paging: every posting read'       $mj745.Count 745
+Check 'MyJobs paging: stops on count'           (@($script:mjCalls | Where-Object { $_ -like '*apply-custom-filters*' }).Count) 8
+Check 'MyJobs paging: skip moves on'            (($script:mjCalls | Where-Object { $_ -like '*apply-custom-filters*' } | ForEach-Object { [regex]::Match($_, '\$skip=\d+').Value }) -join ',') '$skip=0,$skip=100,$skip=200,$skip=300,$skip=400,$skip=500,$skip=600,$skip=700'
 
 # no token: the source fails loudly instead of reading nothing
 $script:mjToken = ''
