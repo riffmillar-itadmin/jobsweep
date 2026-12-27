@@ -116,7 +116,7 @@ if ($parseErrors) {
 $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteTitle','Test-RemoteFlags',
           'Test-LicenceRequired','Get-DegreeFlag','Get-PayRange','Repair-TitleCase','Test-DeveloperRole',
           'Test-PhysicalDemand','Get-AnnualPayTop','Test-PayFloor','Test-TravelLimit','Test-IsRequisitionId','Test-LooksLikeLocationList','Resolve-WorkdayBullets',
-          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Merge-JobSweepProfile',
+          'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Get-PostingScope','Test-SeenPosting','Get-SharedNumber','Add-SeenPosting','Get-SeenCount','Merge-JobSweepProfile',
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
           'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','Get-LeverJobs',
@@ -843,6 +843,34 @@ Check 'applied: longer id no match'   (Test-AppliedPosting $pOther $app)        
 Check 'applied: same id, other source' (Test-AppliedPosting $pSame $app)                 $false
 Check 'applied: no list, no match'    (Test-AppliedPosting $pKey (Read-AppliedList @())) $false
 Check 'applied: null list safe'       (Test-AppliedPosting $pKey $null)                  $false
+
+Write-Host "`n-- SEEN STATE: a posting is known by its employer and its number (added 2026-12-26) --"
+# Two employers with a posting X-1001 each: the second was hidden as already seen.
+foreach ($c in @(@(@{ Provider = 'Workday'; Tenant = 'ExampleHealth'; Site = 'External' }, 'examplehealth'), @(@{ Provider = 'ADP'; Cid = 'AB-12'; CcId = '1' }, 'ab-12'),
+                 @(@{ Provider = 'ADP'; MyJobs = 'ExampleCareers' }, 'examplecareers'), @(@{ Provider = 'iCIMS'; BaseUrl = 'https://Careers-Example.icims.com/' }, 'careers-example.icims.com'),
+                 @(@{ Provider = 'UltiPro'; Tenant = 'EXA1000' }, 'exa1000'), @(@{ Provider = 'Dayforce'; Namespace = 'example' }, 'example'),
+                 @(@{ Provider = 'SuccessFactors'; BaseUrl = 'https://jobs.energy.example.com' }, 'jobs.energy.example.com'), @(@{ Provider = 'Greenhouse'; Token = 'example' }, ''))) {
+    Check "scope: $($c[0].Provider) $($c[1])" (Get-PostingScope $c[0]) $c[1]
+}
+$ssOf = { param($scope, $id) $p = New-Posting -Source 'ADP' -Company $scope -Title 'Clerk' -Location 'Harborview, WM' -Url "https://x.example.com/$scope/$id" -ReqId $id; $p.Scope = $scope; $p.Key = "ADP|$scope|$id"; $p }
+$ssA = & $ssOf 'clinic' 'X-1001'; $ssB = & $ssOf 'museum' 'X-1001'; $ssC = & $ssOf 'clinic' 'X-1002'
+$ssSeen = @{}
+Check 'seen: a first run adds postings and marks'  (Add-SeenPosting @($ssA) $ssSeen @{} '2026-01-05-0900') 2
+Check 'seen: the same posting is known'            (Test-SeenPosting $ssA $ssSeen @{}) $true
+Check 'seen: same number, other employer is new'   (Test-SeenPosting $ssB $ssSeen @{}) $false
+Check 'seen: marks are not counted as postings'    (Get-SeenCount $ssSeen) 1
+$ssOld = @{ 'ADP|X-1001' = '2025-12-01-0900'; 'Greenhouse|7' = '2025-12-01-0900' }
+Check 'seen: an old key still counts'              (Test-SeenPosting $ssA $ssOld @{}) $true
+$ssShared = Get-SharedNumber @($ssA, $ssB, $ssC)
+Check 'seen: shared numbers found'                 (@($ssShared.Keys) -join ',') 'ADP|X-1001'
+Check 'seen: two sites of one employer do not share' (Get-SharedNumber @($ssA, (& $ssOf 'clinic' 'X-1001'))).Count 0
+Check 'seen: an old key two employers share decides nothing' ('{0}|{1}' -f (Test-SeenPosting $ssA $ssOld $ssShared), (Test-SeenPosting $ssB $ssOld $ssShared)) 'False|False'
+$null = Add-SeenPosting @($ssA, $ssC) $ssOld @{} '2026-01-05-0900'
+Check 'seen: carried over with its first date'     ('{0}|{1}' -f $ssOld['ADP|clinic|X-1001'], $ssOld['ADP|clinic|X-1002']) '2025-12-01-0900|2026-01-05-0900'
+Check 'seen: after that, old keys no longer count for this employer' (Test-SeenPosting (& $ssOf 'clinic' '9') (@{ 'ADP|9' = 'x' } + $ssOld) @{}) $false
+Check 'seen: but still do for one not read yet'    (Test-SeenPosting $ssB $ssOld @{}) $true
+Check 'seen: a provider with its own numbers is unchanged' (Test-SeenPosting (New-Posting -Source 'Greenhouse' -Company 'x' -Title 'Clerk' -Location '' -Url '' -ReqId '7') $ssOld @{}) $true
+Check 'applied: Source|ReqId still matches with an employer in the key' (Test-AppliedPosting $ssA (Read-AppliedList 'ADP|X-1001')) $true
 
 Write-Host "`n-- DEGREE SCREEN: drop / check / off for a degree with no equivalency clause (added 2026-11-23) --"
 # Every case but the two profile ones passes -Mode, so the result does not depend on the profile under test.
@@ -3218,6 +3246,49 @@ if (Test-Path -LiteralPath $scoutPath) {
         Remove-Item -LiteralPath $e2eDir -Recurse -Force
         Remove-Item Function:\Invoke-WebRequest, Function:\Invoke-RestMethod
     }
+}
+
+
+# ---- SWEEP RUN END TO END, added 1.23.1 --------------------------------------
+# The whole collector, three runs against two fake Workday employers that use the
+# same number, starting from a state file written before 1.23.1.
+Write-Host "`n-- SWEEP: the whole script, state carried over between runs --"
+$swDir = Join-Path ([IO.Path]::GetTempPath()) ('jobsweep-run-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path (Join-Path $swDir 'Sweeps') -Force
+$swState = Join-Path (Join-Path $swDir 'Sweeps') '_seen.json'
+$swFake = @{ clinic = @('X-1', 'X-2'); museum = @('X-2') }
+function Invoke-RestMethod {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '',
+        Justification = 'Test stand-in for the web cmdlet, so the collector runs with no network.')]
+    param($Uri, $Method, $UserAgent, $Body, $ContentType, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $WebSession)
+    $null = $Method, $UserAgent, $ContentType, $TimeoutSec, $OperationTimeoutSeconds, $Headers, $WebSession
+    $ids = if ([string]$Uri -match '/cxs/(\w+)/') { $swFake[$Matches[1]] }
+    $start = [int]($Body | ConvertFrom-Json).offset
+    $rows = if ($start -eq 0) { foreach ($i in $ids) { [pscustomobject]@{ title = 'Night Baker'; externalPath = "/job/Harborview/Night-Baker_$i"; locationsText = 'Harborview, WM'; postedOn = 'Posted Today'; bulletFields = @($i) } } }
+    [pscustomobject]@{ total = @($ids).Count; jobPostings = @($rows) }
+}
+try {
+    $swProfile = Join-Path $swDir 'sources.psd1'
+    "@{ LocationInclude = @('Harborview'); Sources = @(@{ Provider='Workday'; Company='Example Clinic'; WdHost='https://clinic.wd1.myworkdayjobs.com'; Tenant='clinic'; Site='Jobs'; ThrottleMs=1 }, @{ Provider='Workday'; Company='Example Museum'; WdHost='https://museum.wd1.myworkdayjobs.com'; Tenant='museum'; Site='Jobs'; ThrottleMs=1 }) }" | Set-Content -LiteralPath $swProfile
+    $swRun = {
+        param([switch]$DryRun)
+        Get-ChildItem -LiteralPath (Join-Path $swDir 'Sweeps') -Filter 'sweep-*.csv' | Remove-Item
+        & $SweepScript -OutputRoot $swDir -DryRun:$DryRun -ProfilePath @((Join-Path (Split-Path -Parent $SweepScript) 'JobSweep.targeting.example.psd1'), $swProfile) *> $null
+        $csv = @(Get-ChildItem -LiteralPath (Join-Path $swDir 'Sweeps') -Filter 'sweep-*-screened.csv')
+        if ($csv.Count) { (@(Import-Csv -LiteralPath $csv[0].FullName) | ForEach-Object { "$($_.Company) $($_.ReqId)" }) -join ', ' } else { 'nothing new' }
+    }
+    '{ "Workday|X-1": "2025-12-01-0900", "Workday|X-2": "2025-12-01-0900" }' | Set-Content -LiteralPath $swState
+    Check 'sweep run: a dry run leaves the old state alone' ('{0}|{1}' -f (& $swRun -DryRun), ((Get-Content -LiteralPath $swState -Raw) -like '*_scope*')) 'Example Clinic X-2, Example Museum X-2|False'
+    Check 'sweep run: old state honoured, shared number shown' (& $swRun) 'Example Clinic X-2, Example Museum X-2'
+    Check 'sweep run: nothing new the second time' (& $swRun) 'nothing new'
+    $swFake.museum = @('X-2', 'X-1')
+    Check 'sweep run: an employer''s new posting with a used number is found' (& $swRun) 'Example Museum X-1'
+    '{ "Workday|X-1": "2025-12-01-0900" }' | Set-Content -LiteralPath $swState
+    $swFake.clinic = @('X-1'); $swFake.museum = @()
+    Check 'sweep run: a quiet day carries the state over' ('{0}|{1}' -f (& $swRun), (Get-Content -LiteralPath $swState -Raw | ConvertFrom-Json).'Workday|clinic|X-1') 'nothing new|2025-12-01-0900'
+} finally {
+    Remove-Item Function:\Invoke-RestMethod
+    Remove-Item -LiteralPath $swDir -Recurse -Force
 }
 
 } catch {
