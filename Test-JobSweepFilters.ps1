@@ -119,7 +119,7 @@ $want = @('Test-TitleMatch','Test-LocationMatch','Test-IsRemote','Test-IsRemoteT
           'Test-ComplianceTitleOnly','Test-ItContext','Test-PropertyAssetManager','Test-BrandLicensing','Test-ProviderLicensing','ConvertTo-AppliedUrl','Read-AppliedList','Test-AppliedPosting','Get-PostingScope','Get-PostingId','Get-PostingKey','Get-OldKey','Get-SeenKey','Test-SeenPosting','Get-DayforceJobs','Get-SharedNumber','Add-RepeatScreen','Add-SeenPosting','Get-SeenCount','Merge-JobSweepProfile',
           'ConvertFrom-DayforcePosting','Get-DayforcePay','Test-ClearanceRequired','Get-DegreeScreen',
           'Get-JsonValue','Get-WorkdayShortfall','ConvertFrom-RetryAfter','Get-RetryWait',
-          'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','Get-LeverJobs',
+          'New-Posting','Convert-HtmlToText','Get-WorkdayJobs','Get-GreenhouseJobs','ConvertTo-LeverPlace','ConvertFrom-LeverJob','Get-LeverJobs',
           'ConvertFrom-RipplingListItem','Merge-RipplingRow','Get-RipplingPay','ConvertTo-IsoText',
           'Get-RipplingJobs','Add-RipplingDetail',
           'Get-PaylocityPageData','ConvertFrom-PaylocityJob','ConvertFrom-PaylocityDetail',
@@ -1878,6 +1878,40 @@ $script:abBody = '{ "apiVersion": "1" }'
 $abNo = try { $null = Get-AshbyJobs @{ Company = 'Example Outfitters'; Board = 'exampleoutfitters' }; 'returned' } catch { 'threw' }
 Check 'Ashby: no jobs list fails loudly' $abNo 'threw'
 Remove-Item Function:\Invoke-Json, Function:\Write-Log
+
+# ---- LEVER IN FULL, added 1.23.7 ----------------------------------------------
+# The field names are the postings API's own; the employer and the postings are invented.
+Write-Host "`n-- Lever: every place, the remote setting, pay fields, closing text --"
+$lvJson = @'
+[
+ { "id": "00000000-0000-4000-8000-000000000011", "text": "Systems Administrator", "workplaceType": "onsite", "createdAt": 1765000000000,
+   "hostedUrl": "https://jobs.lever.co/examplefintech/00000000-0000-4000-8000-000000000011",
+   "categories": { "location": "Brookfield, WM", "allLocations": [ "Brookfield, WM", "Harborview, WM" ] },
+   "descriptionPlain": "Keep the servers running.", "lists": [ { "text": "You bring", "content": "<li>Patience</li>" } ],
+   "additionalPlain": "A valid driver's license is required.",
+   "salaryRange": { "min": 71500, "max": 93500, "currency": "USD", "interval": "per-year-salary" } },
+ { "id": "00000000-0000-4000-8000-000000000012", "text": "Help Desk Lead", "workplaceType": "remote",
+   "categories": { "location": "Brookfield, WM" }, "description": "<p>Lead the desk.</p>", "additional": "<p>Paid at $31.25 to $42.75 per hour.</p>" },
+ { "id": "00000000-0000-4000-8000-000000000013", "text": "Endpoint Engineer", "workplaceType": "remote",
+   "categories": { "location": "United States (Remote)", "allLocations": [ "United States (Remote)" ] },
+   "salaryRange": { "min": 27.5, "max": 38.5, "currency": "USD", "interval": "per-hour-wage" } },
+ { "id": "00000000-0000-4000-8000-000000000014", "text": "IT Analyst", "workplaceType": "unspecified" }
+]
+'@
+$lvRows = @($lvJson | ConvertFrom-Json | ForEach-Object { $_ })
+function Invoke-Json { param([string]$Uri) $null = $Uri; return $script:lvRows }
+$lv = @(Get-LeverJobs @{ Company = 'Example Fintech'; Token = 'examplefintech' })
+Remove-Item Function:\Invoke-Json
+Check 'Lever: every row read'                    $lv.Count 4
+Check 'Lever: every place, each once'            $lv[0].Location 'Brookfield, WM | Harborview, WM'
+Check 'Lever: the pay fields are read'           $lv[0].Pay '$71,500 - $93,500'
+Check 'Lever: description, lists and closing text' ($lv[0].Content -like "Keep the servers running.*You bring*Patience*license is required.") $true
+Check 'Lever: a rule in the closing text counts' $lv[0].NeedsLicence $true
+Check 'Lever: remote goes in front of the place' $lv[1].Location 'Remote | Brookfield, WM'
+Check 'Lever: pay in the closing text is found'  $lv[1].Pay '$31.25 to $42.75 per hour'
+Check 'Lever: Remote is not said twice'          $lv[2].Location 'United States (Remote)'
+Check 'Lever: hourly pay fields'                 $lv[2].Pay '$27.50 - $38.50 per hour'
+Check 'Lever: a row with no place or text'       ('{0}|{1}|{2}' -f $lv[3].Title, $lv[3].Location, $lv[3].Pay) 'IT Analyst||'
 
 # ---- JOBVITE, added 1.19.0 ---------------------------------------------------
 # Fixtures follow the markup two real boards serve, with invented employers and

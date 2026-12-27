@@ -272,6 +272,8 @@
     character set, and 5.1 then took the text as Latin-1.
     1.23.6 (2026-12-26): Jobvite boards whose rows are one link around the title and the
     place are read. They used to fail with "none could be read".
+    1.23.7 (2026-12-27): Lever postings are read in full: every place instead of the first
+    one, the remote setting, the employer's pay range, and the closing text.
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -304,7 +306,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.6'
+$JobSweepVersion = '1.23.7'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -1773,28 +1775,62 @@ function Get-GreenhouseJobs {
     return $out
 }
 
+function ConvertTo-LeverPlace {
+    <# Every place of a posting joined with ' | ', with Remote in front for a
+       remote workplace that no place already names. Pure. #>
+    param([string[]]$Place, [string]$Workplace)
+    $places = [System.Collections.Generic.List[string]]::new()
+    foreach ($p in $Place) {
+        $x = ([string]$p).Trim()
+        if ($x -and -not $places.Contains($x)) { $places.Add($x) }
+    }
+    if ($Workplace -match '(?i)^\s*remote\b' -and -not @($places | Where-Object { $_ -match '(?i)\bremote\b' }).Count) { $places.Insert(0, 'Remote') }
+    return ($places -join ' | ')
+}
+
+function ConvertFrom-LeverJob {
+    <# One job from the postings API as @{ Id; Title; Location; Url; Posted;
+       Content; Pay }, or $null for a row with no title. Until 1.23.7 only the
+       first place was read, and the closing text and the employer's own pay
+       fields were left out. Pay is '' when those fields are blank. Pure. #>
+    param($Job)
+    $title = [string](Get-JsonValue $Job 'text')
+    if ([string]::IsNullOrWhiteSpace($title)) { return $null }
+    $cat = Get-JsonValue $Job 'categories'
+    $places = @([string](Get-JsonValue $cat 'location')) + @(Get-JsonValue $cat 'allLocations' | ForEach-Object { [string]$_ })
+
+    $body = [string](Get-JsonValue $Job 'descriptionPlain')
+    if (-not $body) { $body = Convert-HtmlToText ([string](Get-JsonValue $Job 'description')) }
+    foreach ($l in @(Get-JsonValue $Job 'lists')) {
+        if ($null -eq $l) { continue }
+        $body += "`n`n" + [string](Get-JsonValue $l 'text') + "`n" + (Convert-HtmlToText ([string](Get-JsonValue $l 'content')))
+    }
+    foreach ($k in 'salaryDescription', 'additional') {
+        $x = [string](Get-JsonValue $Job "${k}Plain")
+        if (-not $x) { $x = Convert-HtmlToText ([string](Get-JsonValue $Job $k)) }
+        if ($x) { $body += "`n`n" + $x }
+    }
+    $sr = Get-JsonValue $Job 'salaryRange'
+    $pay = ''
+    if ($sr) { $pay = ConvertTo-ApplicantProPay (Get-JsonValue $sr 'min') (Get-JsonValue $sr 'max') ([string](Get-JsonValue $sr 'interval')) ([string](Get-JsonValue $sr 'currency')) }
+    return @{ Id = [string](Get-JsonValue $Job 'id'); Title = $title
+              Location = (ConvertTo-LeverPlace $places ([string](Get-JsonValue $Job 'workplaceType')))
+              Url = [string](Get-JsonValue $Job 'hostedUrl'); Posted = (Get-JsonValue $Job 'createdAt'); Content = $body; Pay = $pay }
+}
+
 function Get-LeverJobs {
     param($Src)
-    $uri = "https://api.lever.co/v0/postings/$($Src.Token)?mode=json"
-    $r = Invoke-Json $uri
+    $r = Invoke-Json "https://api.lever.co/v0/postings/$($Src.Token)?mode=json"
     $out = @()
     $noTitle = 0
     foreach ($j in @($r)) {
         if ($null -eq $j) { continue }
-        $title = [string](Get-JsonValue $j 'text')
-        if ([string]::IsNullOrWhiteSpace($title)) { $noTitle++; continue }
-        $loc = ''
-        $cat = Get-JsonValue $j 'categories'
-        if ($cat) { $loc = [string](Get-JsonValue $cat 'location') }
-        $body = ''
-        if ($j.PSObject.Properties.Name -contains 'descriptionPlain' -and $j.descriptionPlain) { $body = $j.descriptionPlain }
-        elseif ($j.PSObject.Properties.Name -contains 'description') { $body = Convert-HtmlToText $j.description }
-        if ($j.PSObject.Properties.Name -contains 'lists') {
-            foreach ($l in $j.lists) { $body += "`n`n" + $l.text + "`n" + (Convert-HtmlToText $l.content) }
-        }
-        $out += New-Posting -Source 'Lever' -Company $Src.Company -Title $title `
-                    -Location $loc -Url (Get-JsonValue $j 'hostedUrl') -ReqId (Get-JsonValue $j 'id') `
-                    -Posted (Get-JsonValue $j 'createdAt') -Content $body
+        $a = ConvertFrom-LeverJob $j
+        if ($null -eq $a) { $noTitle++; continue }
+        $p = New-Posting -Source 'Lever' -Company $Src.Company -Title $a.Title `
+                 -Location $a.Location -Url $a.Url -ReqId $a.Id -Posted $a.Posted -Content $a.Content
+        if ($a.Pay) { $p.Pay = $a.Pay }
+        $out += $p
     }
     if ($noTitle -gt 0) { Write-Log "   Lever $($Src.Company): skipped $noTitle row(s) with no title" 'WARN' }
     return $out
