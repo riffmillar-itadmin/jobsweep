@@ -431,6 +431,11 @@ decide what ships.
 
 ## Changelog
 
+- **1.23.6** (2026-12-26): Jobvite boards with a second page layout are read.
+  - On some boards the whole row is one link around the title and the place. No row
+    was recognised there, so the employer failed with "none could be read".
+  - The source scout reads both layouts too.
+  - 3 new regression cases (1411).
 - **1.23.5** (2026-12-26): accented letters and dashes come through on Windows
   PowerShell 5.1 for every provider.
   - Greenhouse, Rippling, ADP MyJobs and others don't say which character set their

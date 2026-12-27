@@ -270,6 +270,8 @@
     1.23.5 (2026-12-26): accented letters and dashes come through on Windows PowerShell 5.1
     for every provider read as JSON. Greenhouse, Rippling, ADP MyJobs and others name no
     character set, and 5.1 then took the text as Latin-1.
+    1.23.6 (2026-12-26): Jobvite boards whose rows are one link around the title and the
+    place are read. They used to fail with "none could be read".
 
     Greenhouse, Workday and Microsoft dry runs verified working 2026-09-08.
     Requires PowerShell 5.1 or later. No modules, no authentication.
@@ -302,7 +304,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 # providers rate-limit an unidentified client harder. It is also the one string in
 # this script that leaves your machine on every request, so it belongs in your
 # LOCAL profile, not here. Set UserAgent there; this generic default is the fallback.
-$JobSweepVersion = '1.23.5'
+$JobSweepVersion = '1.23.6'
 $UserAgent = "JobSweep/$JobSweepVersion (+https://github.com/riffmillar-itadmin/jobsweep)"
 $PolitenessMs = 400     # default pause between requests
 $MaxPerQuery  = 60      # Microsoft: stop after this many results per query/location combo
@@ -3710,7 +3712,9 @@ function ConvertFrom-JobviteList {
     <# A search or jobs page reduced to @{ Jobs; Total; Next }: Jobs is
        @{ Id; Title; Location } once per posting id, Total is the count the page
        states (0 when it states none) and Next is the path of the next page ('' on
-       the last). Ids are case-sensitive. Only links to this board count. Pure. #>
+       the last). Ids are case-sensitive. Only links to this board count. A row
+       is a link inside the title cell, or on some boards one link around the
+       title and place cells. Pure. #>
     param([string]$Html, [string]$Board)
     $Html = [string]$Html
     $b = [regex]::Escape($Board)
@@ -3722,6 +3726,13 @@ function ConvertFrom-JobviteList {
         $title = Convert-HtmlToText $m.Groups[2].Value
         if ([string]::IsNullOrWhiteSpace($title) -or -not $seen.Add($m.Groups[1].Value)) { continue }
         $jobs.Add(@{ Id = $m.Groups[1].Value; Title = $title; Location = (ConvertTo-JobvitePlace $m.Groups[3].Value) })
+    }
+    # The whole row is the link (1.23.6).
+    foreach ($m in [regex]::Matches($Html, '(?is)<a\b[^>]*\bhref="[^"]*/' + $b + '/job/(\w+)[^"]*"[^>]*>(.*?)</a>')) {
+        $cell = { param($n) $c = [regex]::Match($m.Groups[2].Value, '(?is)<(div|span)\b[^>]*class="[^"]*\bjv-job-list-' + $n + '\b[^"]*"[^>]*>((?:[^<]|<(?!/?div\b)[^>]*>|<div\b[^>]*>[^<]*</div>)*)'); $c.Groups[2].Value }
+        $title = Convert-HtmlToText (& $cell 'name')
+        if ([string]::IsNullOrWhiteSpace($title) -or -not $seen.Add($m.Groups[1].Value)) { continue }
+        $jobs.Add(@{ Id = $m.Groups[1].Value; Title = $title.Trim(); Location = (ConvertTo-JobvitePlace (& $cell 'location')) })
     }
     $total = 0
     $c = [regex]::Match($Html, '(?is)class="[^"]*\bjv-pagination-text\b[^"]*"[^>]*>\s*[\d,]+\s*-\s*[\d,]+\s+of\s+([\d,]+)')
